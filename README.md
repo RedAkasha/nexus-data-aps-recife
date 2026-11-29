@@ -1,10 +1,136 @@
-# Gerador de dados sintéticos da APS do Recife (PEC e-SUS APS)
+<p align="center">
+  <strong>Transformando o registro de equidade do PEC e-SUS APS em informação, inteligência e ação.</strong>
+</p>
 
-**Projeto 3 – Dados · CESAR School · 2026.2 · Equipe 2 – Nexus Data**
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-141414?style=for-the-badge&logo=python&logoColor=white">
+  <img src="https://img.shields.io/badge/PostgreSQL-141414?style=for-the-badge&logo=postgresql&logoColor=white">
+  <img src="https://img.shields.io/badge/Streamlit-141414?style=for-the-badge&logo=streamlit&logoColor=white">
+  <img src="https://img.shields.io/badge/scikit--learn-141414?style=for-the-badge&logo=scikitlearn&logoColor=white">
+  <img src="https://img.shields.io/badge/MLflow-141414?style=for-the-badge&logo=mlflow&logoColor=white">
+  <img src="https://img.shields.io/badge/Docker-141414?style=for-the-badge&logo=docker&logoColor=white">
+</p>
 
-Este repositório gera, carrega, valida e analisa uma base **sintética** da Atenção Primária à Saúde do Recife. A base segue o leiaute do PEC e-SUS APS 8.7.0 (LEDI). O objetivo é apoiar o monitoramento do registro de **orientação sexual, identidade de gênero, raça/cor e deficiência** no cadastro individual, que é o foco da reunião com a Secretaria de Saúde (01/09/2026).
+<p align="center">
+  <b>Projeto 3 – Dados · CESAR School · 2026.2 · Equipe 2 – Nexus Data</b><br>
+  Parceiro: Secretaria de Saúde do Recife (CESAR) – Atenção Básica
+</p>
 
-> **Dados sintéticos.** Nenhuma linha corresponde a uma pessoa real. Nomes, CPF, CNS e endereços são fictícios (CPF e CNS têm dígito verificador válido). As distribuições vêm de fontes oficiais e de premissas declaradas. A base **não** é um retrato da população do Recife e não pode ser apresentada como tal (RN28).
+<img width="1700" height="920" alt="image" src="https://github.com/user-attachments/assets/71c5b5b4-769f-4cb7-80df-428a7e95029e" />
+
+<p align="center">
+  <br><sub>Painel Streamlit – Visão Geral, sobre a base sintética de demonstração.</sub>
+</p>
+
+---
+
+## 📌 Sobre o projeto
+
+O **Nexus Data** reúne um gerador de dados **sintéticos** da Atenção Primária à Saúde (APS) do Recife, no leiaute do PEC e-SUS APS 8.7.0, um banco PostgreSQL, uma camada analítica, um **painel gerencial** e um modelo de **Machine Learning** que antecipa quais equipes vão terminar o próximo quadrimestre com baixo preenchimento dos campos de equidade.
+
+> **Dados sintéticos.** Nenhuma linha corresponde a uma pessoa real. Nomes, CPF, CNS e endereços são fictícios (CPF e CNS têm dígito verificador válido). A base **não** é um retrato da população do Recife e não pode ser apresentada como tal (RN28).
+
+## 🎯 O problema
+
+As políticas de equidade em saúde do Recife dependem de quatro marcadores registrados no **cadastro individual** do PEC e-SUS APS:
+
+- Raça/cor
+- Orientação sexual
+- Identidade de gênero
+- Deficiência
+
+Os registros existem, mas transformá-los em informação confiável e acionável ainda é um processo manual. Hoje, a Secretaria de Saúde precisa lidar com:
+
+- extrações e consolidações recorrentes, feitas à mão;
+- falta de padronização e de regras claras (consentimento, idade mínima, semântica do "Não");
+- cálculo dos indicadores por Equipe de Saúde da Família, unidade e Distrito Sanitário;
+- pouca visibilidade do histórico e do efeito de oficinas e ações formativas;
+- dificuldade de saber **quais equipes precisam de apoio antes** de o preenchimento cair.
+
+Como dados reais de pessoas são sensíveis e não podem ser versionados, o problema também tem uma segunda face: **como desenvolver e testar o pipeline de monitoramento sem dado pessoal**, e como avaliar os métodos contra uma verdade conhecida. É isso que o gerador sintético resolve.
+
+## 🎯 Objetivos
+
+1. Gerar uma base sintética realista e reprodutível (mesma semente, mesmo SHA-256), calibrada com fontes oficiais (Censo 2022, PNS 2019, CNES, boletim SESAU).
+2. Automatizar a carga, a validação e a camada analítica que alimentam o monitoramento por equipe.
+3. Oferecer um painel gerencial com indicadores, tendências, mapa por bairro/Distrito Sanitário e ranking de equipes.
+4. Antecipar equipes com risco de baixo preenchimento com um modelo auditável, sem vazamento de dados, e entregar uma **Fila de Prioridade**.
+
+## 💡 A solução
+
+| Camada | O que entrega |
+|---|---|
+| ⚙️ **Engenharia de dados** | Gerador estatístico (DAG), carga em PostgreSQL direta ou via *staging* LEDI, validações VC01–VC15 e camada analítica em SQL e Parquet |
+| 📊 **Indicadores** | Proporção de "Sim", "Não" e "não informado" por equipe, unidade e DS; planilha de monitoramento da SESAU (colunas H a U); qualidade do registro × gabarito |
+| 🧠 **Machine Learning** | Alerta de baixo preenchimento no próximo quadrimestre, com persistência como piso, walk-forward e auditoria anti-vazamento |
+| 🎯 **Priorização** | Fila de Prioridade ordenada pelo risco estimado, com download em CSV |
+| 📈 **Painel** | Streamlit com Visão Geral, Ranking por equipe, Relatórios, Qualidade do registro e Prevenção IA |
+
+### Fila de Prioridade (aba "Prevenção IA")
+
+O painel lista as equipes por risco estimado de ficar abaixo de 15% de "Sim" no próximo quadrimestre, com o "Sim" atual, o risco e o alerta. A classificação é **apoio à decisão**, sempre a ser lida junto das regras e do contexto definidos pela gestão. O modelo não infere atributos sensíveis de nenhuma pessoa: ele trabalha só com indicadores agregados por equipe.
+
+## 🏗️ Fluxo da solução
+
+```
+Fontes oficiais ──► Gerador sintético ──► nucleo / staging ──► PostgreSQL ──► Camada analítica ──► Painel Streamlit
+(Censo, PNS,        (IPF, cópulas,        (CSV, LEDI)          (carga,        (SQL + Parquet)      (Visão Geral,
+ CNES, CESAR)        registro, dinâmica)                         validação)            │             Preenchimento,
+                                │                                                      ▼             Prevenção IA)
+                                └──► verdade/ (gabarito) ──────────────► Inferência + ML (MLflow)
+```
+
+---
+
+## 👥 Equipe
+
+### Nexus Data Team
+
+<table>
+<tr>
+
+<td align="center">
+  <img width="120" height="120" alt="Filipe Nava" src="https://github.com/user-attachments/assets/91405b85-3789-42c4-9beb-ac0ce52c7e16" /><br>
+  <b>Filipe Nava</b><br>
+  <sub>Developer</sub>
+</td>
+
+<td align="center">
+  <img width="120" height="120" alt="Hallana Santana" src="https://github.com/user-attachments/assets/6234947c-f093-430a-96f8-0a5256881c38" /><br>
+  <b>Hallana Santana</b><br>
+  <sub>Product Owner</sub>
+</td>
+
+<td align="center">
+  <img width="120" height="120" alt="Kiara Souza" src="https://github.com/user-attachments/assets/acff5161-3bdd-4314-9189-d974d07ceefa" /><br>
+  <b>Kiara Souza</b><br>
+  <sub>Developer</sub>
+</td>
+
+<td align="center">
+  <img width="120" height="120" alt="Leandro Tavarez" src="https://github.com/user-attachments/assets/a85468b6-0c87-46ae-ba8d-858dbc074ad2" /><br>
+  <b>Leandro Tavarez</b><br>
+  <sub>Scrum Master</sub>
+</td>
+
+<td align="center">
+  <img width="120" height="120" alt="Patricia Cedraz" src="https://github.com/user-attachments/assets/7d7925de-95cd-489c-970a-030ab75c07b1" /><br>
+  <b>Patricia Cedraz</b><br>
+  <sub>Developer</sub>
+</td>
+
+<td align="center">
+  <img width="120" height="120" alt="Paulo Bueno" src="https://github.com/user-attachments/assets/910b8f17-e6c8-4641-ab2b-1af3abd254c7" /><br>
+  <b>Paulo Bueno</b><br>
+  <sub>Developer</sub>
+</td>
+
+</tr>
+</table>
+
+### 🎓 Contexto acadêmico
+
+**CESAR School — Projeto 3 – Dados (2026.2).** Tema: *Equidade em Dados — Inteligência Analítica sobre o PEC/e-SUS APS para as Políticas de Equidade em Saúde do Recife.* Parceiro: Secretaria Executiva de Atenção Básica, Secretaria de Saúde do Recife. Áreas: Engenharia de Dados · Machine Learning · Analytics · Saúde Pública.
 
 ---
 
@@ -22,12 +148,8 @@ Este repositório gera, carrega, valida e analisa uma base **sintética** da Ate
 10. [Testes e reprodutibilidade](#10-testes-e-reprodutibilidade)
 11. [Etapas do plano × código](#11-etapas-do-plano--código)
 12. [Limitações e pendências](#12-limitações-e-pendências)
-13. [Publicação no GitHub](#13-publicação-no-github)
+13. [Repositório no GitHub](#13-repositório-no-github)
 14. [Licença e citação](#14-licença-e-citação)
-
----
-
-> **Etapa 06 (entrega):** pipeline, bancos, requisitos × painel e passo a passo em [docs/PIPELINE_E_ENTREGA.md](docs/PIPELINE_E_ENTREGA.md).
 
 ## 1. O que o gerador faz
 
@@ -66,7 +188,11 @@ A **verdade** fica em `verdade/`: os atributos latentes de cada pessoa e a proba
 ├── sql/postgresql/              01–05 (DDL, domínios, validação, estrutura, parâmetros),
 │                                06 staging → núcleo, 07 camada analítica
 ├── sql/mysql/                   01–05 equivalentes para MySQL 8
-├── painel/app.py                painel Streamlit (segue o wireframe do grupo)
+├── painel/                      painel Streamlit (segue o wireframe do grupo)
+│   ├── app.py · geo.py          aplicação e leitura da malha de bairros
+│   ├── assets/bairros-do-recife.geojson   malha de bairros (Prefeitura do Recife)
+│   └── LEIAME.md                notas de uso do painel
+├── .streamlit/config.toml       tema do painel
 ├── tests/                       pytest
 ├── docs/                        plano, documentação das etapas, data card
 ├── docker-compose.yml           PostgreSQL 16, MinIO e MLflow
@@ -76,14 +202,15 @@ A **verdade** fica em `verdade/`: os atributos latentes de cada pessoa e a proba
 Os módulos de `src/aps_sintetico/`:
 
 | Módulo | Conteúdo |
-|---|---|---|
+|---|---|
 | `config.py`, `rng.py`, `parametros.py` | Cenários em YAML; fluxos de números aleatórios independentes por componente (PCG64 + SeedSequence); leitura dos CSV oficiais |
+| `gerador.py`, `modelo.py`, `identificadores.py` | Orquestração do DAG, estruturas de dados do modelo, CPF/CNS/uuid sintéticos com dígito verificador |
 | `ipf.py`, `populacao.py` | IPF, TRS, pessoas, domicílios, setores sintéticos, socioeconômico |
-| `atributos.py` |Deficiência, TEA, orientação sexual e identidade de gênero |
+| `atributos.py` | Deficiência, TEA, orientação sexual e identidade de gênero |
 | `territorio.py`, `cobertura.py` | Rede, metas, microáreas, profissionais, adscrição, cobertura, primeiro cadastro |
 | `registro.py` | Modelo de registro e calibração dos interceptos |
 | `dinamica.py` | Componente temporal, oficinas, óbitos, mudanças, nascimentos, versões da FCI, verdade mensal, defeitos de comportamento |
-| `atendimentos.py` |FAI: atendimentos, fichas, problemas e condições |
+| `atendimentos.py` | FAI: atendimentos, fichas, problemas e condições |
 | `defeitos.py` | Identidades e defeitos de processo |
 | `exporta.py` | Núcleo, *staging* (LEDI), verdade, referências e manifesto SHA-256 |
 | `carga.py` | Carga no PostgreSQL (direta ou via *staging*); script para MySQL |
@@ -128,6 +255,8 @@ python -m aps_sintetico tudo --cenario demo --sem-banco --sem-mlflow
 # 2) painel com essa base
 python -m aps_sintetico painel --cenario demo
 ```
+
+A base `demo` é pequena de propósito: na última conferência, 23 das 24 verificações de calibração passaram (a proporção negra no DS 3 fica fora da tolerância por causa da amostra reduzida). A aprovação de 55 de 55 vale para o cenário base (seção 10).
 
 Fluxo completo com banco, no cenário base (Recife inteiro a 10%):
 
@@ -252,7 +381,7 @@ A camada analítica para MySQL é a de Parquet (`python -m aps_sintetico analiti
 - qualidade do registro × gabarito;
 - "Prevenção IA", com as equipes de maior risco previstas.
 
-O mapa por DS aparece como barras por distrito. Um mapa coroplético depende do GeoJSON dos bairros (dados abertos da Prefeitura), que não está no repositório.
+O mapa coroplético usa o GeoJSON dos bairros em `painel/assets/bairros-do-recife.geojson` (dados abertos da Prefeitura), que já vem no repositório. Se o arquivo for removido, o painel mostra barras por DS no lugar do mapa. Para abrir o painel direto numa pasta de saída: `streamlit run painel/app.py -- --saida saida/<cenário>`. Detalhes em `painel/LEIAME.md`.
 
 **Inferência** (`inferencia`). Compara cada método com a verdade:
 
@@ -261,20 +390,56 @@ O mapa por DS aparece como barras por distrito. Um mapa coroplético depende do 
 - Viés da prevalência LGB+ estimada só com quem respondeu, bruto e pós-estratificado por idade.
 - Efeito das oficinas: diferença ingênua e diferença-em-diferenças no painel observado, contra a mesma conta na verdade.
 
-**ML** (`ml`). Prevê a proporção de "Sim" da equipe no quadrimestre seguinte (Tabela 10 do plano):
+**ML** (`ml`). Classificação supervisionada de **alerta de baixo preenchimento**: a equipe terminará o próximo quadrimestre com menos de 15% de "Sim" em orientação sexual (dado real entre os elegíveis)? Quem for sinalizado entra na fila de apoio e oficina antes de o problema acontecer.
 
-- Partição temporal, com validação *walk-forward* para escolher o modelo.
-- Linhas de base: persistência e média móvel.
-- Modelos: KNN, linear, ridge, árvore, floresta aleatória e *gradient boosting*, cada um no nível e na variação.
-- Métricas: MAE, RMSE, R², MAE por DS e precisão@k.
+- Alvo é o futuro: as variáveis usam só informação até o fim do quadrimestre *t*; o rótulo é o de *t+1*.
+- Partição temporal (nunca aleatória) e validação *walk-forward* para escolher modelo e limiar.
+- Pré-processamento dentro do `Pipeline` do scikit-learn, ajustado só no treino de cada dobra; hiperparâmetros fixados a priori e teste usado uma única vez.
+- Auditoria automática que **aborta a execução** se o treino não for anterior ao teste, se uma coluna-alvo entrar nas variáveis ou se um modelo com rótulos embaralhados "acertar" demais.
+- Modelos: persistência (piso a vencer), regressão logística, árvore de decisão, KNN e floresta aleatória. Escolha pelo maior AP (área sob a curva precisão–revocação) no *walk-forward*, com regra de 1 erro-padrão em favor do mais explicável.
+- Métricas: AP, AUC, precisão, revocação, F1, precisão@10%, importância por permutação e IC95% por *bootstrap* agrupado por equipe. Saídas em `ml/` (`comparacao.csv`, `resumo.json`, `importancia.csv`, `predicoes.parquet`, `JUSTIFICATIVA.md`).
+
+Resultado de referência (cenário `demo`, 8 DS, teste em 2026/1 e 2026/2): o modelo definitivo foi a regressão logística (AP 0,977; revocação 0,81), praticamente empatada com a persistência (AP 0,981). Isso é um achado honesto: como o cadastro muda devagar, "quem está baixo continua baixo", e o ganho do ML aparece sobretudo na ordenação e na explicação do risco (as variáveis que mais pesam são a proporção atual de "Sim" e de "Não"). Os novos alertas, de equipes que hoje estão fora de alerta, ainda são difíceis de antecipar e seguem como limitação.
 
 Com `docker compose up -d` e `MLFLOW_TRACKING_URI=http://localhost:5000`, as execuções vão para o MLflow (backend PostgreSQL, artefatos no MinIO). Sem servidor, ficam num SQLite local (`./mlflow.db`; veja com `mlflow ui --backend-store-uri sqlite:///mlflow.db`).
+
+### Atividade da Aula 09 – Inferência Estatística (bases proxy no Neon)
+
+A pasta `atividade_aula09/` responde à atividade da Aula 09: gerar uma base sintética de respostas (orientação sexual e identidade de gênero) para cada Distrito Sanitário, com 10% dos adultos de cada um e uma semente por distrito (`2026 + id_ds`), gravar a tabela `respostas_sinteticas` no Neon e validar por SQL e por `binomtest` contra 2,5% (PNS 2019, Recife; IC de Wilson).
+
+```powershell
+$env:APS_DSN="<connection string do Neon>"          # só na sessão; não versionar
+.\.venv\Scripts\python -m pip install numpy pandas scipy "psycopg[binary]"
+.\.venv\Scripts\python atividade_aula09\gerar_respostas_neon.py              # grava no banco e valida
+.\.venv\Scripts\python atividade_aula09\gerar_respostas_neon.py --sem-banco  # só gera e valida em pandas
+```
+
+Os resultados vão para `atividade_aula09/saida/` (fora do Git): `base_proxy_SINTETICA_por_ds.csv`, `validacao_por_ds.csv` e `relatorio_aula09.md`. A tabela no banco carrega o comentário "DADOS SINTÉTICOS".
+
+Premissa: o Censo 2022 do repositório traz a população total por DS, mas a idade só no município; os adultos de cada DS são estimados como população do DS × 78,5% (proporção de 18+ no Recife), supondo a mesma estrutura etária em todos os distritos.
+
+Resultado de referência (validado num PostgreSQL 16 local; a consulta SQL e o cálculo em pandas coincidem, e a semente fixa torna a geração reprodutível com as mesmas versões de NumPy e pandas):
+
+| DS | n (10% dos adultos) | LGB | IC95% (Wilson) | p-valor |
+|---|--:|--:|---|--:|
+| 1 | 5.793 | 2,33% | [1,97%; 2,75%] | 0,449 |
+| 2 | 16.511 | 2,45% | [2,22%; 2,69%] | 0,690 |
+| 3 | 10.225 | 2,42% | [2,14%; 2,73%] | 0,612 |
+| 4 | 22.145 | 2,54% | [2,34%; 2,76%] | 0,683 |
+| 5 | 19.324 | 2,40% | [2,19%; 2,62%] | 0,369 |
+| 6 | 19.198 | 2,34% | [2,14%; 2,57%] | 0,173 |
+| 7 | 13.640 | 2,62% | [2,37%; 2,91%] | 0,351 |
+| 8 | 10.094 | 2,62% | [2,32%; 2,95%] | 0,444 |
+
+Nenhum distrito rejeitou H₀ a 5% (0 de 8); no conjunto, 2.884/116.930 = 2,47% (p = 0,471). Era esperado: a base é gerada com 2,5% (o modelo implica 2,489%), então uma rejeição indicaria bug ou azar, não descoberta. Com 8 testes a 5%, a chance de ao menos uma rejeição só por acaso é de cerca de 34%. Passo a passo para quem nunca usou o Neon: `atividade_aula09/LEIAME.md`.
 
 ## 10. Testes e reprodutibilidade
 
 ```bash
 python -m pytest            # testes sem banco rodam sempre; os de banco exigem APS_DSN acessível
 ```
+
+Última conferência: 18 testes, dos quais 15 rodam sem banco (todos aprovados) e 3 exigem PostgreSQL 16; sem `APS_DSN`, esses 3 são pulados.
 
 Os testes cobrem:
 
@@ -307,8 +472,8 @@ Os relatórios dessa execução estão em `docs/resultados/`.
 | Etapa | Produto | Onde está |
 |---|---|---|
 | 1 | Dicionário de dados | `docs/etapas/01_dicionario_dados.md` |
-| 2 | Modelo conceitual e regras de negócio | `docs/etapas/02_regras_de_negocio.md`, `modelo_conceitual_aps_recife.brM3` |
-| 3 | Modelo lógico | `docs/etapas/03_modelo_logico.md` (+ `.brM3`, `.xml`, `.png`) |
+| 2 | Modelo conceitual e regras de negócio | `docs/etapas/02_regras_de_negocio.md`, `docs/etapas/modelo_conceitual_aps_recife.brM3` |
+| 3 | Modelo lógico | `docs/etapas/03_modelo_logico.md` (+ `modelo_logico_aps_recife.brM3`, `.xml`, `.png`) |
 | 4 | Modelo físico | `sql/*/01_ddl.sql`, `03_validacao_carga.sql`, `docs/etapas/04_documentacao_fisica.md` |
 | 5 | Parâmetros oficiais | `coleta/`, `dados/`, `sql/*/04–05`, `docs/etapas/05_parametros_oficiais.md` |
 | 6 | Gerador | `src/aps_sintetico/` (população → atendimentos), `config/`, `docs/Plano_Metodologico_Etapa6_Gerador.pdf` |
@@ -317,6 +482,7 @@ Os relatórios dessa execução estão em `docs/resultados/`.
 | 9 | Camada analítica e painel | `sql/postgresql/07_analitica.sql`, `analitica.py`, `painel/app.py` |
 | 10 | Inferência, ML e sensibilidade | `inferencia.py`, `ml.py`, `sensibilidade.py`, `config/cenarios/` |
 | 11.1 | Repositório Git com README | este repositório |
+| — | Inferência Estatística, Aula 09 (bases proxy no Neon) | `atividade_aula09/` |
 
 `docs/data_card.md` descreve a base gerada: finalidade, fontes, premissas, limites e uso permitido.
 
@@ -328,20 +494,16 @@ Os relatórios dessa execução estão em `docs/resultados/`.
 - **Pendências da SESAU** (Apêndice A). Seguem abertas a semântica do "Não" (π), a idade mínima (10 ou 11) e se a recusa conta entre os ativos. Todas viraram parâmetros e cenários.
 - **MySQL e Docker.** Os scripts estão escritos, mas não foram executados nesta entrega: o ambiente de desenvolvimento não tinha MySQL nem Docker. A rota PostgreSQL foi testada de ponta a ponta.
 
-## 13. Publicação no GitHub
+## 13. Repositório no GitHub
 
-O repositório já vem com o histórico Git:
-
-1. Crie um repositório vazio no GitHub (sem README), por exemplo `gerador-dados-sinteticos-aps-recife`.
-2. Na pasta do projeto, rode:
+O código fica em <https://github.com/RedAkasha/nexus-data-aps-recife> (ramo `main`). Para obter uma cópia:
 
 ```bash
-git remote add origin https://github.com/RedAkasha/gerador-dados-sinteticos-aps-recife.git
-git branch -M main
-git push -u origin main
+git clone https://github.com/RedAkasha/nexus-data-aps-recife.git
+cd nexus-data-aps-recife
 ```
 
-As pastas `saida/` e `mlruns/` e o arquivo `mlflow.db` ficam fora do Git, porque a semente reproduz tudo.
+As mudanças entram por *pull request* a partir de um ramo próprio. As pastas `saida/` e `mlruns/`, o arquivo `mlflow.db` e os `*.parquet` (exceto os de `dados/`) ficam fora do Git, porque a semente reproduz tudo.
 
 ## 14. Licença e citação
 
@@ -404,6 +566,6 @@ Os arquivos de `dados/` são cópias ou derivações de dados públicos. Eles fo
 
 ### Como citar
 
-> EQUIPE 2 – NEXUS DATA. *Gerador de dados sintéticos da APS do Recife (PEC e-SUS APS)*. Versão 1.0.0. Recife: CESAR School, Projeto 3 – Dados, 2026. Disponível em: <(https://github.com/RedAkasha/nexus-data-aps-recife)>.
+> EQUIPE 2 – NEXUS DATA. *Gerador de dados sintéticos da APS do Recife (PEC e-SUS APS)*. Versão 1.0.0. Recife: CESAR School, Projeto 3 – Dados, 2026. Disponível em: <https://github.com/RedAkasha/nexus-data-aps-recife>.
 
 Projeto acadêmico de alunos, sem vínculo comercial nem caráter oficial da Secretaria de Saúde do Recife.
