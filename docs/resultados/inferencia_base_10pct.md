@@ -11,7 +11,7 @@
 ## 2. Viés por não resposta informativa (MNAR)
 
 - λ do cenário = 0.000. LGB+ entre quem respondeu: 1.04%; real entre os elegíveis: 1.03% (viés +0.01 p.p.; razão 1.01).
-- Pós-estratificada por idade: 0.98% (viés -0.05 p.p.; erro-padrão amostral ≈ 0.05 p.p.). Com λ = 0 a não resposta é ignorável dado a idade (a aceitação cai com a idade e LGB+ é mais comum entre jovens), e a pós-estratificação deve trazer o viés para dentro do erro amostral; com λ ≠ 0 sobra o viés de não resposta informativa, que nenhum ajuste por covariável remove.
+- Pós-estratificada por idade: 0.98% (viés -0.05 p.p.; EP estratificado ≈ 0.05 p.p.). O EP usa uma aproximação binomial dentro de cada faixa e não inclui incerteza dos parâmetros do gerador. Sob λ = 0, o ajuste por idade deve reduzir o viés associado à composição etária; com λ ≠ 0 pode permanecer viés MNAR.
 - Trans e não binários: 2.21% entre respondentes × 2.24% reais.
 
 ## 3. Efeito das oficinas

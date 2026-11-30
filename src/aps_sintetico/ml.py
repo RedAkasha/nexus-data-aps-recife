@@ -49,8 +49,14 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (average_precision_score, brier_score_loss, f1_score, precision_recall_curve,
-                             precision_score, recall_score, roc_auc_score)
+from sklearn.metrics import (
+    average_precision_score,
+    f1_score,
+    precision_recall_curve,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -146,7 +152,7 @@ def walk_forward(d: pd.DataFrame, periodos: list, nome: str, est, min_periodos: 
 
 def limiar_por_revocacao(y, s, alvo: float = REVOCACAO_ALVO) -> float:
     """Maior limiar que ainda alcança a revocação desejada (mais precisão possível)."""
-    p, r, t = precision_recall_curve(y, s)
+    _, r, t = precision_recall_curve(y, s)
     ok = np.where(r[:-1] >= alvo)[0]
     return float(t[ok[-1]]) if len(ok) else float(np.min(s))
 
@@ -156,8 +162,7 @@ def metricas(y, s, limiar) -> dict:
     return {"ap": float(average_precision_score(y, s)), "auc": float(roc_auc_score(y, s)),
             "precisao": float(precision_score(y, pred, zero_division=0)),
             "revocacao": float(recall_score(y, pred, zero_division=0)),
-            "f1": float(f1_score(y, pred, zero_division=0)),
-            "brier": float(brier_score_loss(y, np.clip(s, 0, 1))), "limiar": float(limiar),
+            "f1": float(f1_score(y, pred, zero_division=0)), "limiar": float(limiar),
             "alertas_emitidos": int(pred.sum())}
 
 
@@ -211,7 +216,7 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
                     len(aps))
         oof[nome] = pr
     # ---- escolha do definitivo: AP médio no walk-forward + regra de 1 erro-padrão (mais explicável) ----
-    cand = {k: v for k, v in cv.items() if k != "persistencia"}
+    cand = cv
     melhor_ap = max(v[0] for v in cand.values())
     se_melhor = [v[1] for v in cand.values() if v[0] == melhor_ap][0]
     elegiveis = [k for k, v in cand.items() if v[0] >= melhor_ap - (se_melhor if np.isfinite(se_melhor) else 0)]
@@ -244,6 +249,8 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
                 mlf.log_metrics({k: v for k, v in r.items() if isinstance(v, float) and np.isfinite(v)})
     res = pd.DataFrame(resultados)
     ic = bootstrap_equipes(teste.reset_index(drop=True), s_teste[escolhido], s_teste["persistencia"], semente=semente)
+    if escolhido == "persistencia":
+        ic["dif_vs_persistencia_ic95"] = None
     # ---- importância (permutação no teste) do definitivo ----
     imp = pd.DataFrame()
     if escolhido != "persistencia":
@@ -254,19 +261,23 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
             .sort_values("queda_ap", ascending=False)
     # ---- modelo final: refit com TODO o histórico rotulado; prevê o próximo quadrimestre ----
     lim_final = res.loc[res["modelo"] == escolhido, "limiar"].iloc[0]
-    final = clone(pipeline(ests[escolhido])).fit(d[NUM + CAT], d[ALVO].values)
     ultimo = d_all["periodo"].max()
     futuro = d_all[d_all["periodo"] == ultimo]
+    if escolhido == "persistencia":
+        score_futuro = _score_persistencia(futuro)
+    else:
+        final = clone(pipeline(ests[escolhido])).fit(d[NUM + CAT], d[ALVO].values)
+        score_futuro = final.predict_proba(futuro[NUM + CAT])[:, 1]
     destino = saida / "ml"
     destino.mkdir(parents=True, exist_ok=True)
     cols = ["ine", "periodo", "id_ds", "tipo_equipe", "n_dado_real", "prop_sim_os"]
     pt = teste[cols + [ALVO_NUM, ALVO]].copy()
-    pt["prob_alerta"], pt["fase"] = s_teste[escolhido], "teste"
-    pt["prob_persistencia"] = s_teste["persistencia"]
+    pt["score_alerta"], pt["fase"] = s_teste[escolhido], "teste"
+    pt["score_persistencia"] = s_teste["persistencia"]
     pf = futuro[cols].copy()
-    pf["prob_alerta"], pf["fase"] = final.predict_proba(futuro[NUM + CAT])[:, 1], "proximo"
+    pf["score_alerta"], pf["fase"] = score_futuro, "proximo"
     pred = pd.concat([pt, pf], ignore_index=True)
-    pred["alerta"] = pred["prob_alerta"] >= lim_final
+    pred["alerta"] = pred["score_alerta"] >= lim_final
     pred["modelo"], pred["limiar"] = escolhido, lim_final
     pred.to_parquet(destino / "predicoes.parquet", index=False)
     res.to_csv(destino / "comparacao.csv", index=False)
@@ -314,13 +325,22 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
         L.append(f"| {x['nome']}{mk} | {f(x['cv_ap'])} ± {f(x['cv_ep']) if np.isfinite(x['cv_ep']) else '–'} | "
                  f"{f(x['ap'])} | {f(x['auc'])} | {f(x['precisao'])} | {f(x['revocacao'])} | {f(x['f1'])} | "
                  f"{f(x['precisao_k'])} |")
+    escolhido_teste = res[res["escolhido"]].iloc[0]
+    L += ["", f"Recall no teste: {f(escolhido_teste['revocacao'])}; a meta de {REVOCACAO_ALVO:.0%} "
+          "foi usada apenas para definir o limiar no walk-forward e não é garantida no futuro.",
+          "Os escores servem para ordenar risco; não foram calibrados como probabilidades."]
     b = r["bootstrap_por_equipe"]
     L += ["", "**Onde a persistência não enxerga** (equipes hoje fora de alerta; novos alertas no teste: "
               f"{int(res['n_novos'].iloc[0])}):", "", "| Modelo | Revocação dos novos alertas | AP entre equipes fora de alerta |", "|---|---|---|"]
     L += [f"| {x['nome']} | {f(x['rev_novos'])} | {f(x['ap_fora_alerta'])} |" for _, x in res.iterrows()]
-    L += ["", f"IC 95% (bootstrap por equipe) do AP do definitivo: {f(b['ap_ic95'][0])}–{f(b['ap_ic95'][1])}; "
+    ic_txt = (f"IC 95% (bootstrap por equipe) do AP do definitivo: {f(b['ap_ic95'][0])}–{f(b['ap_ic95'][1])}."
+              if b["dif_vs_persistencia_ic95"] is None else
+              f"IC 95% (bootstrap por equipe) do AP do definitivo: {f(b['ap_ic95'][0])}–{f(b['ap_ic95'][1])}; "
               f"diferença para a persistência: {f(b['dif_vs_persistencia_ic95'][0])} a "
-              f"{f(b['dif_vs_persistencia_ic95'][1])}.", "",
+              f"{f(b['dif_vs_persistencia_ic95'][1])}.")
+    if b["dif_vs_persistencia_ic95"] is None:
+        ic_txt += " A diferença para a persistência não se aplica porque ela foi escolhida."
+    L += ["", ic_txt, "",
           "## 2. Por que este modelo", "",
           f"- **Critério definido antes do teste:** maior AP médio no walk-forward; entre os que ficam a 1 erro-padrão "
           f"do melhor ({', '.join(NOMES[k] for k in r['elegiveis_1ep'])}), o mais explicável. Venceu a persistência "
@@ -328,15 +348,14 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
           "- **Persistência é um rival muito forte:** ~95% das equipes mantêm o estado (baixo/não baixo) de um "
           "quadrimestre para o outro, então \"quem está baixo hoje\" já acerta quase tudo. Por isso o modelo definitivo "
           "é avaliado também onde a regra é cega: nas equipes que HOJE estão fora de alerta (tabela abaixo). "
-          "Resultado honesto: nenhum modelo supera a persistência de forma clara (diferenças dentro do IC) e os novos "
-          "alertas são raros e difíceis de antecipar. Mantemos a regressão logística como definitivo por empate "
-          "técnico + explicabilidade (coeficientes legíveis, pontuação contínua de risco para ordenar a fila), "
-          "e deixamos a persistência como regra de comparação visível no painel.",
+          "A linha de base também participa da escolha; o modelo só é preferido se melhorar a validação de forma "
+          "consistente.",
           "- **Métrica principal = AP** (área sob precisão–revocação): só ~1 em cada 5 equipes entra em alerta, e a "
           "acurácia seria enganosa com classe rara.",
-          "- **Revocação ≥ 80%:** perder uma equipe que vai ficar baixa custa mais do que apoiar uma que não precisava.",
-          "- **Explicabilidade:** a equipe de saúde precisa entender por que foi sinalizada; empate técnico "
-          "favorece o modelo simples.", "",
+          "- **Limiar:** definido no walk-forward para buscar a revocação desejada; a tabela mostra o desempenho "
+          "real no teste, que pode ficar abaixo da meta.",
+          "- **Explicabilidade:** a equipe de saúde precisa entender por que foi sinalizada; a regra de 1 EP "
+          "favorece a alternativa mais simples, incluindo linhas de base.", "",
           "## 3. Como evitamos vazamento", "",
           f"- Treino termina em {a['ultimo_periodo_treino']}, teste começa em {a['primeiro_periodo_teste']} "
           f"(treino anterior ao teste: {'sim' if a['treino_anterior_ao_teste'] else 'NÃO'}).",
@@ -350,7 +369,8 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
         L += ["## 4. Variáveis mais importantes (permutação no teste)", "", "| Variável | Queda no AP |", "|---|---|"]
         L += [f"| {x.variavel} | {f(x.queda_ap)} |" for x in imp.head(8).itertuples()]
         L.append("")
-    L += ["## 5. Limites", "",
+    L += [f"## {5 if len(imp) else 4}. Limites", "",
           "- Base sintética: o desempenho mostra o método, não o desempenho real na rede.",
+          "- O score ordena risco e não está calibrado como probabilidade.",
           "- O modelo prevê risco, não causa; a decisão de apoio é da equipe gestora.", ""]
     (destino / "JUSTIFICATIVA.md").write_text("\n".join(L), encoding="utf-8")

@@ -2,7 +2,7 @@
 
 Preenchimento Virtual: formulário de UMA pessoa com orientação, identidade, deficiência (N:N), raça/cor,
 microárea e equipe. Grava num banco SQLite relacional (saida/<cenário>/preenchimento.db) com tabelas de domínio
-e chaves estrangeiras, como pediu o professor. "Não deseja informar" grava NULL; "Sim" grava uma categoria.
+e chaves estrangeiras, como pediu o professor. Guarda separadamente a resposta Sim/Não e a categoria declarada.
 SQL e Inferência: consultas SQL (com resultado e gráfico) e gráficos de inferência (calibração e KPI χ² por equipe).
 """
 from __future__ import annotations
@@ -31,11 +31,15 @@ CREATE TABLE IF NOT EXISTS profissional (id_profissional INTEGER PRIMARY KEY AUT
     id_equipe TEXT REFERENCES equipe, UNIQUE(nome, id_equipe));
 CREATE TABLE IF NOT EXISTS pessoa (id_pessoa INTEGER PRIMARY KEY AUTOINCREMENT,
     id_raca_cor INTEGER NOT NULL REFERENCES raca_cor,
-    id_orientacao_sexual INTEGER REFERENCES orientacao_sexual,   -- NULL = não deseja informar
-    id_identidade_genero INTEGER REFERENCES identidade_genero,   -- NULL = não deseja informar
+    deseja_informar_os TEXT NOT NULL DEFAULT 'Não' CHECK (deseja_informar_os IN ('Sim','Não','Não se aplica')),
+    id_orientacao_sexual INTEGER REFERENCES orientacao_sexual,
+    deseja_informar_ig TEXT NOT NULL DEFAULT 'Não' CHECK (deseja_informar_ig IN ('Sim','Não','Não se aplica')),
+    id_identidade_genero INTEGER REFERENCES identidade_genero,
     id_microarea INTEGER NOT NULL REFERENCES microarea,
     sexo TEXT CHECK (sexo IN ('Masculino','Feminino')), dt_nascimento TEXT,
-    id_profissional INTEGER REFERENCES profissional, data_coleta TEXT NOT NULL);
+    id_profissional INTEGER REFERENCES profissional, data_coleta TEXT NOT NULL,
+    CHECK ((deseja_informar_os = 'Sim') = (id_orientacao_sexual IS NOT NULL)),
+    CHECK ((deseja_informar_ig = 'Sim') = (id_identidade_genero IS NOT NULL)));
 CREATE TABLE IF NOT EXISTS pessoa_deficiencia (id_pessoa INTEGER REFERENCES pessoa,
     id_deficiencia INTEGER REFERENCES deficiencia, PRIMARY KEY (id_pessoa, id_deficiencia));
 CREATE TABLE IF NOT EXISTS carga_fechada (id_carga INTEGER PRIMARY KEY AUTOINCREMENT, data_fechamento TEXT NOT NULL, fechada_em TEXT);
@@ -93,11 +97,28 @@ def abre_banco(saida: Path) -> sqlite3.Connection:
     con = sqlite3.connect(saida / "preenchimento.db")
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(DDL)
-    for col in ("sexo TEXT", "dt_nascimento TEXT"):          # bancos criados antes dessas colunas
-        try:
-            con.execute(f"ALTER TABLE pessoa ADD COLUMN {col}")
-        except sqlite3.OperationalError:
-            pass
+    columns = {row[1] for row in con.execute("PRAGMA table_info(pessoa)")}
+    migrations = {
+        "sexo": "TEXT",
+        "dt_nascimento": "TEXT",
+        "deseja_informar_os": "TEXT NOT NULL DEFAULT 'Não' CHECK (deseja_informar_os IN ('Sim','Não','Não se aplica'))",
+        "deseja_informar_ig": "TEXT NOT NULL DEFAULT 'Não' CHECK (deseja_informar_ig IN ('Sim','Não','Não se aplica'))",
+    }
+    for column, definition in migrations.items():
+        if column not in columns:
+            con.execute(f"ALTER TABLE pessoa ADD COLUMN {column} {definition}")
+    con.execute("UPDATE pessoa SET deseja_informar_os='Sim' WHERE id_orientacao_sexual IS NOT NULL")
+    con.execute("UPDATE pessoa SET deseja_informar_ig='Sim' WHERE id_identidade_genero IS NOT NULL")
+    con.executescript("""
+    CREATE TRIGGER IF NOT EXISTS trg_pessoa_status_ins BEFORE INSERT ON pessoa
+    WHEN ((NEW.deseja_informar_os = 'Sim') != (NEW.id_orientacao_sexual IS NOT NULL))
+      OR ((NEW.deseja_informar_ig = 'Sim') != (NEW.id_identidade_genero IS NOT NULL))
+    BEGIN SELECT RAISE(ABORT, 'Status de resposta incompatível com o valor declarado'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_pessoa_status_upd BEFORE UPDATE ON pessoa
+    WHEN ((NEW.deseja_informar_os = 'Sim') != (NEW.id_orientacao_sexual IS NOT NULL))
+      OR ((NEW.deseja_informar_ig = 'Sim') != (NEW.id_identidade_genero IS NOT NULL))
+    BEGIN SELECT RAISE(ABORT, 'Status de resposta incompatível com o valor declarado'); END;
+    """)
     dom = json.loads((RAIZ / "dados" / "dominios.json").read_text(encoding="utf-8"))
     for tab, chave, col in (("raca_cor", "dom_raca_cor", "id_raca_cor"),
                             ("orientacao_sexual", "dom_orientacao_sexual", "id_orientacao_sexual"),
@@ -160,7 +181,7 @@ def preenchimento_virtual(D: dict, saida: Path):
             enviar = st.form_submit_button("Salvar cadastro", type="primary")
         if enviar:
             if menor:                      # regra no servidor também: não depende do widget
-                q_os = q_ig = "Não"
+                q_os = q_ig = "Não se aplica"
             f = lambda t, c, v: int(dom[t].loc[dom[t]["descricao"] == v, c].iloc[0])   # noqa: E731
             idp = None
             if prof.strip():
@@ -168,10 +189,13 @@ def preenchimento_virtual(D: dict, saida: Path):
                 idp = con.execute("SELECT id_profissional FROM profissional WHERE nome=? AND id_equipe=?",
                                   (prof.strip(), id_eq)).fetchone()[0]
             cur = con.execute(
-                "INSERT INTO pessoa (id_raca_cor, id_orientacao_sexual, id_identidade_genero, id_microarea, id_profissional, data_coleta, sexo, dt_nascimento) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO pessoa (id_raca_cor, deseja_informar_os, id_orientacao_sexual, deseja_informar_ig, "
+                "id_identidade_genero, id_microarea, id_profissional, data_coleta, sexo, dt_nascimento) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (f("raca_cor", "id_raca_cor", raca),
+                 q_os,
                  f("orientacao_sexual", "id_orientacao_sexual", os_) if q_os == "Sim" else None,
+                 q_ig,
                  f("identidade_genero", "id_identidade_genero", ig) if q_ig == "Sim" else None,
                  int(mas.loc[mas["codigo"] == micro, "id_microarea"].iloc[0]), idp, datetime.now().isoformat(timespec="seconds"),
                  sexo, nasc.isoformat()))
@@ -185,12 +209,18 @@ def preenchimento_virtual(D: dict, saida: Path):
             for _ in range(200):
                 ida = int(rng.integers(0, 90))
                 adulto = ida >= IDADE_MIN
+                os_id = int(rng.choice(dom["orientacao_sexual"]["id_orientacao_sexual"])) \
+                    if adulto and rng.random() < .4 else None
+                ig_id = int(rng.choice(dom["identidade_genero"]["id_identidade_genero"])) \
+                    if adulto and rng.random() < .4 else None
+                status_os = "Sim" if os_id is not None else "Não" if adulto else "Não se aplica"
+                status_ig = "Sim" if ig_id is not None else "Não" if adulto else "Não se aplica"
                 cur = con.execute(
-                    "INSERT INTO pessoa (id_raca_cor, id_orientacao_sexual, id_identidade_genero, id_microarea, data_coleta, sexo, dt_nascimento) "
-                    "VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO pessoa (id_raca_cor, deseja_informar_os, id_orientacao_sexual, deseja_informar_ig, "
+                    "id_identidade_genero, id_microarea, data_coleta, sexo, dt_nascimento) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
                     (int(rng.choice(dom["raca_cor"]["id_raca_cor"], p=[.35, .10, .02, .50, .03])),
-                     int(rng.choice(dom["orientacao_sexual"]["id_orientacao_sexual"])) if adulto and rng.random() < .4 else None,
-                     int(rng.choice(dom["identidade_genero"]["id_identidade_genero"])) if adulto and rng.random() < .4 else None,
+                     status_os, os_id, status_ig, ig_id,
                      int(rng.choice(ids_ma)), datetime.now().isoformat(timespec="seconds"),
                      str(rng.choice(["Masculino", "Feminino"])), date(date.today().year - ida, 6, 15).isoformat()))
                 for x in dom["deficiencia"]["id_deficiencia"][rng.random(len(dom["deficiencia"])) < .05]:
@@ -208,15 +238,17 @@ def preenchimento_virtual(D: dict, saida: Path):
         else:
             base = pd.read_sql(
                 "SELECT p.id_pessoa, r.descricao AS raca_cor, COALESCE(o.descricao,'(não informou)') AS orientacao, "
-                "COALESCE(i.descricao,'(não informou)') AS identidade, p.sexo, m.codigo AS microarea, e.nome AS equipe, "
+                "COALESCE(i.descricao,'(não informou)') AS identidade, p.deseja_informar_os AS status_orientacao, "
+                "p.deseja_informar_ig AS status_identidade, p.sexo, m.codigo AS microarea, e.nome AS equipe, "
                 "(SELECT COUNT(*) FROM pessoa_deficiencia d WHERE d.id_pessoa = p.id_pessoa) AS n_deficiencias, p.data_coleta "
                 "FROM pessoa p JOIN raca_cor r USING (id_raca_cor) JOIN microarea m USING (id_microarea) "
                 "JOIN equipe e ON e.id_equipe = m.id_equipe LEFT JOIN orientacao_sexual o USING (id_orientacao_sexual) "
                 "LEFT JOIN identidade_genero i USING (id_identidade_genero)", con)
             st.markdown("##### Cruzamento")
             a, b = st.columns(2)
-            ev = {"raca_cor": "Raça/cor", "orientacao": "Orientação", "identidade": "Identidade de gênero", "sexo": "Sexo",
-                  "microarea": "Microárea"}
+            ev = {"raca_cor": "Raça/cor", "orientacao": "Orientação", "identidade": "Identidade de gênero",
+                  "status_orientacao": "Status da orientação", "status_identidade": "Status da identidade",
+                  "sexo": "Sexo", "microarea": "Microárea"}
             x = a.selectbox("Linhas", list(ev), format_func=ev.get, index=0)
             y = b.selectbox("Colunas", list(ev), format_func=ev.get, index=2)
             if x == y:

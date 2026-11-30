@@ -24,7 +24,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
 NUM = ["sim", "nao", "ni", "sim_ig", "lag1", "lag2", "mm3", "atraso", "acoes"]
-ORDEM = {"persistencia": 0, "media_movel_3": 0, "ridge": 1, "arvore": 2, "floresta": 3}
+ORDEM = {"persistencia": 0, "media_movel_3": 1, "ridge": 2, "arvore": 3, "floresta": 4}
 NOMES = {"persistencia": "Persistência", "media_movel_3": "Média móvel (3)", "ridge": "Regressão ridge",
          "arvore": "Árvore de decisão", "floresta": "Floresta aleatória"}
 
@@ -52,6 +52,12 @@ def pipe(est):
     return Pipeline([("pre", pre), ("m", est)])
 
 
+def escolhe_modelo(cv: dict) -> tuple[str, list[str]]:
+    melhor = min(cv, key=lambda k: cv[k][0])
+    elegiveis = [k for k, v in cv.items() if v[0] <= cv[melhor][0] + cv[melhor][1]]
+    return min(elegiveis, key=lambda k: ORDEM[k]), elegiveis
+
+
 def treina(saida: Path, n_teste: int = 2, semente: int = 20261022) -> pd.DataFrame:
     saida = Path(saida)
     g = painel(saida)
@@ -76,18 +82,18 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022) -> pd.DataFra
             a, b = tr[tr["periodo"].isin(p_tr[:i])], tr[tr["periodo"] == p_tr[i]]
             erros.append(mean_absolute_error(b["alvo"], prev(nome, a, b)))
         cv[nome] = (float(np.mean(erros)), float(np.std(erros, ddof=1) / np.sqrt(len(erros))))
-    cand = {k: v for k, v in cv.items() if k not in ("persistencia", "media_movel_3")}
-    melhor = min(cand, key=lambda k: cand[k][0])
-    elegiveis = [k for k, v in cand.items() if v[0] <= cand[melhor][0] + cand[melhor][1]]
-    escolhido = min(elegiveis, key=lambda k: ORDEM[k])
+    escolhido, elegiveis = escolhe_modelo(cv)
     for nome in ORDEM:
         p = prev(nome, tr, te)
         res.append({"modelo": nome, "nome": NOMES[nome], "cv_mae_pp": cv[nome][0] * 100, "cv_ep_pp": cv[nome][1] * 100,
                     "teste_mae_pp": mean_absolute_error(te["alvo"], p) * 100, "escolhido": nome == escolhido})
     res = pd.DataFrame(res)
     ult = g[g["periodo"] == g["periodo"].max()].copy()
-    final = clone(pipe(ests[escolhido])).fit(d[X], d["alvo"])
-    ult["sim_previsto"] = final.predict(ult[X])
+    if escolhido in ests:
+        final = clone(pipe(ests[escolhido])).fit(d[X], d["alvo"])
+        ult["sim_previsto"] = final.predict(ult[X])
+    else:
+        ult["sim_previsto"] = prev(escolhido, d, ult)
     ult["variacao_pp"] = (ult["sim_previsto"] - ult["sim"]) * 100
     ult["ordem_necessidade"] = ult["sim_previsto"].rank(method="first").astype(int)
     dest = saida / "ml"

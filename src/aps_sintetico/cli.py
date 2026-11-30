@@ -91,7 +91,14 @@ def cmd_analitica(a):
 def cmd_inferencia(a):
     from . import inferencia
     p = inferencia.relatorio(_saida(a))
-    print(p.read_text(encoding="utf-8"))
+    texto = p.read_text(encoding="utf-8")
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        texto.encode(encoding)
+    except UnicodeEncodeError:
+        print(f"Relatório UTF-8 salvo em: {p}")
+    else:
+        sys.stdout.write(texto)
 
 
 def cmd_ml(a):
