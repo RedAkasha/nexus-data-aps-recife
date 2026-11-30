@@ -16,7 +16,7 @@
   Parceiro: Secretaria de Saúde do Recife – Atenção Básica
 </p>
 
-<img width="1700" height="920" alt="image" src="https://github.com/user-attachments/assets/71c5b5b4-769f-4cb7-80df-428a7e95029e" />
+<img width="1611" height="967" alt="Captura de tela 2026-11-29 231750" src="https://github.com/user-attachments/assets/563aa395-9f4e-46ec-8392-84248d99270e" />
 
 <p align="center">
   <br><sub>Painel Streamlit – Visão Geral, sobre a base sintética de demonstração.</sub>
