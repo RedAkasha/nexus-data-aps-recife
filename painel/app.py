@@ -29,10 +29,10 @@ RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
-from aps_sintetico import parametros as P  # noqa: E402
-import geo  # noqa: E402
 import banco  # noqa: E402
 import extra  # noqa: E402
+import geo  # noqa: E402
+from aps_sintetico import parametros as P  # noqa: E402
 
 LIMIAR_ALERTA = 0.15          # "Sim" abaixo de 15% = equipe em alerta
 # Paleta categórica validada (dataviz), uma cor fixa por DS: a cor segue o distrito, nunca o ranking
@@ -478,7 +478,9 @@ def prevencao(D: dict):
     st.markdown("# Prevenção IA")
     p = D["predicoes"]
     ml = D["saida"] / "ml"
-    if p is None or "prob_alerta" not in p or not (ml / "resumo.json").exists():
+    if p is not None and "score_alerta" not in p and "prob_alerta" in p:
+        p = p.rename(columns={"prob_alerta": "score_alerta"})
+    if p is None or "score_alerta" not in p or not (ml / "resumo.json").exists():
         st.info("Ainda não há previsões. Rode `python -m aps_sintetico ml` e esta página passa a mostrar a fila de "
                 "equipes com risco de baixo preenchimento.")
         return
@@ -517,14 +519,14 @@ def prevencao(D: dict):
     t1, t5, t6, t2, t3, t4 = st.tabs(["Fila de equipes", "Previsão por Distrito", "Mapa da previsão", "Comparação de modelos",
                                       "Por que escolhemos assim", "O que pesa na decisão"])
     with t1:
-        tab = u.sort_values("prob_alerta", ascending=False)[
-            ["nome_equipe", "nome_unidade", "DS", "prop_sim_os", "prob_alerta", "alerta"]].rename(
+        tab = u.sort_values("score_alerta", ascending=False)[
+            ["nome_equipe", "nome_unidade", "DS", "prop_sim_os", "score_alerta", "alerta"]].rename(
             columns={"nome_equipe": "Equipe", "nome_unidade": "Unidade", "prop_sim_os": "Sim atual",
-                     "prob_alerta": "Risco", "alerta": "Alerta"})
-        st.caption("Ordenada pelo risco estimado. Equipes já abaixo do limiar hoje tendem a continuar abaixo.")
+                     "score_alerta": "Score de risco", "alerta": "Alerta"})
+        st.caption("Score de ordenação (não calibrado como probabilidade). Equipes já abaixo do limiar hoje tendem a continuar abaixo.")
         st.dataframe(tab.head(50), width="stretch", hide_index=True, column_config={
             "Sim atual": st.column_config.NumberColumn(format="percent"),
-            "Risco": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1)})
+            "Score de risco": st.column_config.NumberColumn(format="%.3f")})
         st.download_button("Baixar fila (CSV)", tab.to_csv(index=False).encode("utf-8"), "fila_prioridade.csv", "text/csv")
     with t2:
         c = comp.melt(id_vars=["nome"], value_vars=["cv_ap", "ap"], var_name="Etapa", value_name="AP")

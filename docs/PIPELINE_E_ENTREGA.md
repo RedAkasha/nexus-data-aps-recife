@@ -13,7 +13,7 @@ Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `pai
 
 ## Bancos usados e por quê
 - **PostgreSQL/MySQL (DDL do repositório):** modelo relacional completo do e-SUS, com integridade e consultas SQL.
-- **SQLite (`preenchimento.db`):** banco do formulário e do painel; leve, sem servidor, portátil para a demonstração; tem tabelas de domínio, `pessoa_deficiencia` (N:N), gatilhos, views e auditoria.
+- **SQLite (`preenchimento.db`):** banco do formulário e do painel; leve, sem servidor, portátil para a demonstração; tem tabelas de domínio, `pessoa_deficiencia` (N:N), resposta Sim/Não separada da categoria, gatilhos, views e auditoria.
 - **Parquet:** camada analítica colunar, rápida para os gráficos agregados.
 
 ## Requisitos da Etapa 06 × onde estão
