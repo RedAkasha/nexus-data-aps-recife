@@ -82,6 +82,23 @@ def metricas_equipe(g: pd.DataFrame, k_frac: float = 0.1) -> dict:
     return out
 
 
+def pos_estratificada_idade(v: pd.DataFrame) -> tuple[float, float]:
+    faixa = pd.cut(v["idade_na_data_corte"], [10, 17, 29, 39, 59, 200])
+    d = v.assign(faixa=faixa, lgb_reg=v["orientacao_sexual"].isin(LGB))
+    total = d.groupby("faixa", observed=True).size()
+    resposta = d[d["deseja_informar_os"] == "1"].groupby("faixa", observed=True)["lgb_reg"].agg(
+        taxa="mean", n="size")
+    n = resposta["n"].reindex(total.index, fill_value=0)
+    if total.empty or (n == 0).any():
+        raise ValueError("A pós-estratificação exige respondentes em todas as faixas etárias observadas.")
+    peso = total / total.sum()
+    taxa = resposta["taxa"].reindex(total.index)
+    estimativa = float((peso * taxa).sum())
+    # Variância binomial estratificada; não inclui incerteza do gerador sintético.
+    ep = float(np.sqrt(((peso ** 2) * taxa * (1 - taxa) / n).sum()))
+    return estimativa, ep
+
+
 def vies_mnar(saida: Path) -> dict:
     """Prevalência LGB+ estimada pelo registro × verdade, entre elegíveis ativos na data de corte."""
     saida = Path(saida)
@@ -99,11 +116,7 @@ def vies_mnar(saida: Path) -> dict:
     real = v["lgb"].mean()
     # pós-estratificação por faixa etária: corrige a parte MAR (aceitação cai com a idade);
     # o que sobra de viés é a não resposta informativa (lambda)
-    faixa = pd.cut(v["idade_na_data_corte"], [10, 17, 29, 39, 59, 200])
-    v = v.assign(faixa=faixa, lgb_reg=v["orientacao_sexual"].isin(LGB))
-    taxa = v[v["deseja_informar_os"] == "1"].groupby("faixa", observed=True)["lgb_reg"].mean()
-    peso = v["faixa"].value_counts(normalize=True)
-    pos = float((taxa * peso.reindex(taxa.index)).sum() / peso.reindex(taxa.index).sum())
+    pos, ep_pos = pos_estratificada_idade(v)
     resp_ig = v[v["deseja_informar_ig"] == "1"]
     est_t = resp_ig["identidade_genero"].isin({"149", "150", "156", "203"}).mean()
     return {"lgb_estimada_entre_respondentes": float(est), "lgb_real_elegiveis": float(real),
@@ -111,7 +124,8 @@ def vies_mnar(saida: Path) -> dict:
             "lgb_pos_estratificada_idade": pos, "vies_pos_estratificado_pp": float(100 * (pos - real)),
             "trans_nb_estimada": float(est_t), "trans_nb_real": float(v["trans_nb"].mean()),
             "lambda_cenario": float(cfg.registro.lambda_lgb), "n_respondentes": int(len(resp)),
-            "ep_estimada_pp": float(100 * np.sqrt(max(est * (1 - est), 1e-12) / max(len(resp), 1)))}
+            "ep_lgb_respondentes_pp": float(100 * np.sqrt(est * (1 - est) / len(resp))),
+            "ep_pos_estratificada_pp": float(100 * ep_pos)}
 
 
 def efeito_oficina(saida: Path) -> dict:
@@ -174,10 +188,9 @@ def relatorio(saida: Path) -> Path:
         f"- λ do cenário = {m['lambda_cenario']:.3f}. LGB+ entre quem respondeu: {m['lgb_estimada_entre_respondentes']:.2%}; "
         f"real entre os elegíveis: {m['lgb_real_elegiveis']:.2%} (viés {m['vies_lgb_pp']:+.2f} p.p.; razão {m['razao_lgb']:.2f}).",
         f"- Pós-estratificada por idade: {m['lgb_pos_estratificada_idade']:.2%} (viés {m['vies_pos_estratificado_pp']:+.2f} p.p.; "
-        f"erro-padrão amostral ≈ {m['ep_estimada_pp']:.2f} p.p.). Com λ = 0 a não resposta é ignorável dado a idade "
-        "(a aceitação cai com a idade e LGB+ é mais comum entre jovens), e a pós-estratificação deve trazer o viés "
-        "para dentro do erro amostral; com λ ≠ 0 sobra o viés de não resposta informativa, que nenhum ajuste por "
-        "covariável remove.",
+        f"EP estratificado ≈ {m['ep_pos_estratificada_pp']:.2f} p.p.). O EP usa uma aproximação binomial dentro "
+        "de cada faixa e não inclui incerteza dos parâmetros do gerador. Sob λ = 0, o ajuste por idade deve reduzir "
+        "o viés associado à composição etária; com λ ≠ 0 pode permanecer viés MNAR.",
         f"- Trans e não binários: {m['trans_nb_estimada']:.2%} entre respondentes × {m['trans_nb_real']:.2%} reais.", "",
         "## 3. Efeito das oficinas", ""]
     if "erro" in o:
