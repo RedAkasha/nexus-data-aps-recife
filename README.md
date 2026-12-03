@@ -72,13 +72,7 @@ O painel lista as equipes por risco estimado de ficar abaixo de 15% de "Sim" no 
 
 ## 🏗️ Fluxo da solução
 
-```
-Fontes oficiais ──► Gerador sintético ──► nucleo / staging ──► PostgreSQL ──► Camada analítica ──► Painel Streamlit
-(Censo, PNS,        (IPF, cópulas,        (CSV, LEDI)          (carga,        (SQL + Parquet)      (Visão Geral,
- CNES, SESAU)        registro, dinâmica)                         validação)            │             Preenchimento,
-                                │                                                      ▼             Prevenção IA)
-                                └──► verdade/ (gabarito) ──────────────► Inferência + ML (MLflow)
-```
+<img width="700" height="400" alt="image" src="https://github.com/user-attachments/assets/43c38f1b-5508-46e5-9584-df7e8e5c2225" />
 
 ---
 
