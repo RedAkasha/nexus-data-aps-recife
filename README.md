@@ -13,10 +13,10 @@
 
 <p align="center">
   <b>Projeto 3 – Dados · CESAR School · 2026.2 · Equipe 2 – Nexus Data</b><br>
-  Parceiro: Secretaria de Saúde do Recife (CESAR) – Atenção Básica
+  Parceiro: Secretaria de Saúde do Recife (SESAU) – Atenção Básica
 </p>
 
-<img width="1700" height="920" alt="image" src="https://github.com/user-attachments/assets/71c5b5b4-769f-4cb7-80df-428a7e95029e" />
+<img width="1611" height="967" alt="Captura de tela 2026-11-29 231750" src="https://github.com/user-attachments/assets/563aa395-9f4e-46ec-8392-84248d99270e" />
 
 <p align="center">
   <br><sub>Painel Streamlit – Visão Geral, sobre a base sintética de demonstração.</sub>
@@ -75,7 +75,7 @@ O painel lista as equipes por risco estimado de ficar abaixo de 15% de "Sim" no 
 ```
 Fontes oficiais ──► Gerador sintético ──► nucleo / staging ──► PostgreSQL ──► Camada analítica ──► Painel Streamlit
 (Censo, PNS,        (IPF, cópulas,        (CSV, LEDI)          (carga,        (SQL + Parquet)      (Visão Geral,
- CNES, CESAR)        registro, dinâmica)                         validação)            │             Preenchimento,
+ CNES, SESAU)        registro, dinâmica)                         validação)            │             Preenchimento,
                                 │                                                      ▼             Prevenção IA)
                                 └──► verdade/ (gabarito) ──────────────► Inferência + ML (MLflow)
 ```
@@ -244,7 +244,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[tudo]"
 ```
 
-O extra `tudo` instala banco, painel, MLflow e testes. Sem o MLflow, use `pip install -e ".[banco,painel,dev]"`; o treino continua e grava as métricas em arquivo.
+O extra `tudo` instala banco, painel, MLflow, geração do documento Word e testes. Sem MLflow, use `pip install -e ".[banco,painel,docs,dev]"`; o treino continua e grava os resultados em arquivo.
 
 ## 4. Execução rápida
 
@@ -281,7 +281,7 @@ python -m aps_sintetico painel
 | `validar [--sem-banco]` | `relatorios/validacao.md`: calibração, VC01–VC15, RQ × gabarito, planilha SQL × Python |
 | `analitica` | `analitica/*.parquet` sem banco (Power BI e painel) |
 | `inferencia` | `relatorios/inferencia.md` |
-| `ml [--sem-mlflow]` | `ml/metricas.csv`, `ml/predicoes.parquet`, `ml/relatorio_ml.md` |
+| `ml [--sem-mlflow]` | `ml/comparacao.csv`, `ml/predicoes.parquet`, `ml/resumo.json`, `ml/JUSTIFICATIVA.md` e previsões por distrito |
 | `sensibilidade [--cenarios a,b] [--replicas R] [--lhs N]` | `saida/sensibilidade/sensibilidade.md` |
 | `painel` | Abre o Streamlit |
 | `tudo [--sem-banco]` | Fluxo completo |
@@ -325,7 +325,8 @@ analitica/              ref_parametro_complementar.csv + *.parquet da camada ana
 verdade/*.parquet       atributos latentes, P(Sim) por versão, verdade por equipe × mês,
                         componentes temporais, metas por USF, nascimentos, duplicidades
 relatorios/             validacao.md, calibracao.csv, qualidade_vs_gabarito.csv, inferencia.md
-ml/                     metricas.csv, predicoes.parquet, relatorio_ml.md
+ml/                     comparacao.csv, predicoes.parquet, resumo.json, JUSTIFICATIVA.md,
+                        comparacao_distritos.csv, distritos.parquet, resumo_distritos.json
 config_usada.yaml       parâmetros efetivos da execução
 manifesto.json          linhas e SHA-256 de cada arquivo
 ```
@@ -383,23 +384,28 @@ A camada analítica para MySQL é a de Parquet (`python -m aps_sintetico analiti
 
 O mapa coroplético usa o GeoJSON dos bairros em `painel/assets/bairros-do-recife.geojson` (dados abertos da Prefeitura), que já vem no repositório. Se o arquivo for removido, o painel mostra barras por DS no lugar do mapa. Para abrir o painel direto numa pasta de saída: `streamlit run painel/app.py -- --saida saida/<cenário>`. Detalhes em `painel/LEIAME.md`.
 
-**Inferência** (`inferencia`). Compara cada método com a verdade:
+**Inferência** (`inferencia`). Compara cada método com a verdade sintética:
 
 - Intervalo de Wilson: cobertura.
-- Estimativa bayesiana empírica beta-binomial contra a proporção bruta: RMSE, Spearman e precisão@k das piores equipes.
-- Viés da prevalência LGB+ estimada só com quem respondeu, bruto e pós-estratificado por idade.
-- Efeito das oficinas: diferença ingênua e diferença-em-diferenças no painel observado, contra a mesma conta na verdade.
+- Estimativa beta-binomial empírica contra a proporção bruta: RMSE, Spearman e precisão@k das equipes com menor preenchimento.
+- Viés da estimativa LGB+ entre respondentes, antes e depois da pós-estratificação por idade, com erro-padrão estratificado.
+- Efeito das oficinas: diferença ingênua e diferença-em-diferenças observada, comparadas à verdade da simulação.
 
-**ML** (`ml`). Classificação supervisionada de **alerta de baixo preenchimento**: a equipe terminará o próximo quadrimestre com menos de 15% de "Sim" em orientação sexual (dado real entre os elegíveis)? Quem for sinalizado entra na fila de apoio e oficina antes de o problema acontecer.
+**ML de equipes** (`ml`). Classifica o risco de uma equipe terminar o próximo quadrimestre com menos de 15% de respostas "Sim" à pergunta sobre informar orientação sexual. **Não prevê orientação sexual individual.**
 
-- Alvo é o futuro: as variáveis usam só informação até o fim do quadrimestre *t*; o rótulo é o de *t+1*.
-- Partição temporal (nunca aleatória) e validação *walk-forward* para escolher modelo e limiar.
-- Pré-processamento dentro do `Pipeline` do scikit-learn, ajustado só no treino de cada dobra; hiperparâmetros fixados a priori e teste usado uma única vez.
-- Auditoria automática que **aborta a execução** se o treino não for anterior ao teste, se uma coluna-alvo entrar nas variáveis ou se um modelo com rótulos embaralhados "acertar" demais.
-- Modelos: persistência (piso a vencer), regressão logística, árvore de decisão, KNN e floresta aleatória. Escolha pelo maior AP (área sob a curva precisão–revocação) no *walk-forward*, com regra de 1 erro-padrão em favor do mais explicável.
-- Métricas: AP, AUC, precisão, revocação, F1, precisão@10%, importância por permutação e IC95% por *bootstrap* agrupado por equipe. Saídas em `ml/` (`comparacao.csv`, `resumo.json`, `importancia.csv`, `predicoes.parquet`, `JUSTIFICATIVA.md`).
+- O alvo é futuro: as variáveis usam apenas informações até o fim do quadrimestre *t*; o rótulo é o de *t+1*.
+- Partição temporal (nunca aleatória) e validação *walk-forward* para escolher o modelo e o limiar.
+- O pré-processamento fica no `Pipeline` do scikit-learn, ajustado apenas no treino de cada dobra; hiperparâmetros são fixados a priori e o teste é usado uma única vez.
+- Uma auditoria automática **aborta a execução** se o treino não for anterior ao teste, se uma coluna-alvo entrar nas variáveis ou se um modelo com rótulos embaralhados tiver desempenho acima do esperado.
+- Compara persistência, regressão logística, árvore de decisão, KNN e floresta aleatória. A escolha usa a regra de um erro-padrão no *walk-forward*, favorecendo o modelo mais explicável.
+- Métricas: AP, AUC, precisão, recall, F1, precisão@10%, importância por permutação e IC95% por *bootstrap* agrupado por equipe. O limiar busca recall ≥ 80% no *walk-forward*, mas o teste pode ficar abaixo dessa meta. Os escores ordenam risco e não são probabilidades calibradas.
+- Saídas em `ml/` (`comparacao.csv`, `resumo.json`, `importancia.csv`, `predicoes.parquet`, `JUSTIFICATIVA.md`).
 
-Resultado de referência (cenário `demo`, 8 DS, teste em 2026/1 e 2026/2): o modelo definitivo foi a regressão logística (AP 0,977; revocação 0,81), praticamente empatada com a persistência (AP 0,981). Isso é um achado honesto: como o cadastro muda devagar, "quem está baixo continua baixo", e o ganho do ML aparece sobretudo na ordenação e na explicação do risco (as variáveis que mais pesam são a proporção atual de "Sim" e de "Não"). Os novos alertas, de equipes que hoje estão fora de alerta, ainda são difíceis de antecipar e seguem como limitação.
+**ML por distrito** prevê a proporção agregada de respostas "Sim" no próximo quadrimestre. Com apenas oito distritos, compara persistência, média móvel, ridge, árvore e floresta; a seleção inclui as linhas de base e usa MAE em pontos percentuais.
+
+**Resultado reproduzível da base de 10%:** a persistência foi escolhida no alerta por equipe (3.592 linhas de treino, 862 de teste; AP 0,994 e recall 0,787). No modelo por distrito, a persistência também venceu, com MAE de 0,28 p.p. na validação e 0,18 p.p. no teste. Na inferência por equipe, cobertura Wilson de 94,7%; RMSE bruta 0,0294 e beta-binomial 0,0297; DiD observado +3,17 p.p. contra +2,91 p.p. na verdade sintética. Os detalhes estão em [ML](docs/resultados/ml_base_10pct.md) e [inferência](docs/resultados/inferencia_base_10pct.md). São resultados da simulação, não estimativas da população real do Recife.
+
+**Resultado de referência do cenário `demo` (8 DS, teste em 2026/1 e 2026/2):** a regressão logística teve AP 0,977 e recall 0,81, praticamente empatada com a persistência (AP 0,981). Como o cadastro muda devagar, o ganho do ML aparece sobretudo na ordenação e na explicação do risco; antecipar novos alertas de equipes atualmente fora de alerta segue como limitação.
 
 Com `docker compose up -d` e `MLFLOW_TRACKING_URI=http://localhost:5000`, as execuções vão para o MLflow (backend PostgreSQL, artefatos no MinIO). Sem servidor, ficam num SQLite local (`./mlflow.db`; veja com `mlflow ui --backend-store-uri sqlite:///mlflow.db`).
 

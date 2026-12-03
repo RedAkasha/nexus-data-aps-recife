@@ -13,6 +13,8 @@ streamlit>=1.50
 altair>=5
 shapely>=2             # mapa de bairros (painel/geo.py)
 pyproj>=3.6            # só usado se a malha vier em metros (UTM)
+# Documento de inferência (docs/gera_trabalho_inferencia.py)
+python-docx>=1.1
 # Testes
 pytest>=8
 # Opcional: rastreamento de experimentos (Etapa 10)

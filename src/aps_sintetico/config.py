@@ -45,7 +45,9 @@ def carrega(caminho: str | Path | None = None, **sobrescreve: Any) -> Cfg:
     base = yaml.safe_load(CONFIG_BASE.read_text(encoding="utf-8"))
     if caminho:
         caminho = Path(caminho)
-        if not caminho.exists() and (RAIZ / "config" / "cenarios" / f"{caminho}.yaml").exists():
+        if str(caminho) == "base":
+            caminho = CONFIG_BASE
+        elif not caminho.exists() and (RAIZ / "config" / "cenarios" / f"{caminho}.yaml").exists():
             caminho = RAIZ / "config" / "cenarios" / f"{caminho}.yaml"
         if caminho.resolve() != CONFIG_BASE.resolve():
             base = _mescla(base, yaml.safe_load(caminho.read_text(encoding="utf-8")))
