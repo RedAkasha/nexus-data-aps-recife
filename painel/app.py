@@ -17,6 +17,7 @@ Definições (as mesmas de src/aps_sintetico/analitica.py e da planilha de monit
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import sys
 from pathlib import Path
@@ -24,17 +25,21 @@ from pathlib import Path
 import altair as alt
 import pandas as pd
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
-import banco  # noqa: E402
-import extra  # noqa: E402
-import geo  # noqa: E402
-from aps_sintetico import parametros as P  # noqa: E402
+import banco
+import extra
+import geo
+
+from aps_sintetico import parametros as P
 
 LIMIAR_ALERTA = 0.15          # "Sim" abaixo de 15% = equipe em alerta
+PERFIS = {"gestor": "Gestor", "admin": "Analista"}
+PAGINAS = ("Visão Geral", "Ad. Preenchimento", "Prevenção IA", "Preenchimento Virtual", "Banco de Dados", "SQL e Inferência")
 # Paleta categórica validada (dataviz), uma cor fixa por DS: a cor segue o distrito, nunca o ranking
 COR_DS = {1: "#2a78d6", 2: "#eb6834", 3: "#1baf7a", 4: "#eda100", 5: "#e87ba4", 6: "#008300",
           7: "#6250d6", 8: "#e34948"}
@@ -86,7 +91,7 @@ def completude(f: pd.DataFrame, por: list[str]) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner="Lendo tabelas analíticas…")
-def carrega(saida: str) -> dict:
+def carrega(saida: str, qualidade_mtime: float | None = None) -> dict:
     s = Path(saida)
     a = s / "analitica"
     out = {k: pd.read_parquet(a / f"{k}.parquet") for k in
@@ -100,7 +105,7 @@ def carrega(saida: str) -> dict:
     out["saida"] = s
     out["manifesto"] = json.loads((s / "manifesto.json").read_text(encoding="utf-8"))
     q = s / "relatorios" / "qualidade_vs_gabarito.csv"
-    out["qualidade"] = pd.read_csv(q) if q.exists() else None
+    out["qualidade"] = pd.read_csv(q) if qualidade_mtime is not None and q.exists() else None
     p = s / "ml" / "predicoes.parquet"
     out["predicoes"] = pd.read_parquet(p) if p.exists() else None
     out["comps"] = sorted(out["dim_competencia"]["competencia"].tolist())
@@ -128,6 +133,83 @@ def carrega(saida: str) -> dict:
 @st.cache_data(show_spinner="Montando o mapa…")
 def carrega_geo(caminho: str, mtime: float) -> dict:
     return geo.carregar(caminho)
+
+
+def aplica_estilo():
+    st.markdown(
+        """
+        <style>
+        .stApp { background: #f5f7fb; color: #172b4d; }
+        [data-testid="stAppViewContainer"] .main .block-container {
+            max-width: 1440px; padding-top: 1.8rem; padding-bottom: 3rem;
+        }
+        [data-testid="stSidebar"] { background: #eef2f7; }
+        [data-testid="stMetric"], [data-testid="stExpander"] {
+            background: #fff; border: 1px solid #e1e7ef; border-radius: 12px;
+        }
+        [data-testid="stMetric"] { padding: .8rem 1rem; }
+        h1, h2, h3 { color: #17324d; letter-spacing: -.02em; }
+        .painel-cabecalho { padding: .25rem 0 1rem; }
+        .painel-eyebrow {
+            color: #2563a6; font-size: .75rem; font-weight: 700;
+            letter-spacing: .12em; margin: 0 0 .4rem; text-transform: uppercase;
+        }
+        .painel-cabecalho h1 { font-size: 2rem; margin: 0 0 .35rem; }
+        .painel-subtitulo { color: #526579; font-size: 1rem; margin: 0; }
+        .stButton > button, .stDownloadButton > button {
+            border-radius: 8px; font-weight: 600;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def autentica() -> bool:
+    if st.session_state.get("perfil") in PERFIS.values():
+        return True
+
+    st.markdown(
+        "<div class='painel-cabecalho'>"
+        "<p class='painel-eyebrow'>Nexus Data · APS Recife</p>"
+        "<h1>Acesse o painel</h1>"
+        "<p class='painel-subtitulo'>Entre com seu usuário para consultar os indicadores.</p>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    try:
+        credenciais = st.secrets["credentials"]
+    except (StreamlitSecretNotFoundError, KeyError):
+        st.error("As credenciais locais ainda não foram configuradas.")
+        st.code("Copy-Item .streamlit\\secrets.toml.example .streamlit\\secrets.toml", language="powershell")
+        return False
+
+    _, coluna, _ = st.columns([1, 1.2, 1])
+    with coluna:
+        with st.form("login"):
+            usuario = st.text_input("Usuário", placeholder="gestor ou admin").strip().lower()
+            senha = st.text_input("Senha", type="password")
+            entrar = st.form_submit_button("Entrar", type="primary", use_container_width=True)
+        if entrar:
+            senha_configurada = credenciais.get(usuario)
+            if usuario in PERFIS and senha_configurada and hmac.compare_digest(str(senha_configurada), senha):
+                st.session_state["usuario"] = usuario
+                st.session_state["perfil"] = PERFIS[usuario]
+                st.rerun()
+            st.error("Usuário ou senha inválidos.")
+    st.caption("Acesso demonstrativo. Antes de publicar o painel, substitua as senhas por credenciais fortes.")
+    return False
+
+
+def cabecalho(titulo: str, descricao: str):
+    st.markdown(
+        f"<div class='painel-cabecalho'>"
+        f"<p class='painel-eyebrow'>Nexus Data · APS Recife</p>"
+        f"<h1>{titulo}</h1>"
+        f"<p class='painel-subtitulo'>{descricao}</p>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
 
 
 # ----------------------------------------------------------------------------- formatação
@@ -166,15 +248,14 @@ def cartao(col, titulo, valor, delta, bom_se_sobe: bool | None, nota="", rel=Fal
         f"<div style='color:{MUDO};font-size:0.8rem'>{nota}</div></div>", unsafe_allow_html=True)
 
 
-# ----------------------------------------------------------------------------- necessidade por DS (bolas)
+# ----------------------------------------------------------------------------- indicadores por DS
 # Códigos do e-SUS (dados/dominios.json): raça/cor 2 = preta, 4 = parda; orientação 148 = heterossexual;
 # identidade 200/201 = homem/mulher cisgênero.
-BOLAS = {"Nenhuma": None,
-         "População negra (preta + parda)": "negra",
-         "Pessoas com deficiência": "deficiencia",
-         "Orientação sexual não heterossexual": "os",
-         "Identidade de gênero não cisgênero": "ig",
-         "Sem registro de orientação sexual": "ni_os"}
+INDICADORES_NECESSIDADE = {"Sem registro de orientação sexual": "ni_os",
+                           "População negra (preta + parda)": "negra",
+                           "Pessoas com deficiência": "deficiencia",
+                           "Orientação sexual não heterossexual": "os",
+                           "Identidade de gênero não cisgênero": "ig"}
 COD_OS = ["148", "154", "155", "196", "197", "198", "199"]
 COD_IG = ["149", "150", "151", "156", "200", "201", "203"]
 
@@ -198,15 +279,36 @@ def necessidade(f: pd.DataFrame, chave: str) -> pd.DataFrame:
     else:
         x = _den(f, "OS")
         qtd, den = soma(x[x["categoria"] == "NAO_INFORMADO"]), soma(x)
-    d = pd.DataFrame({"qtd": qtd, "den": den}).fillna(0).reset_index()
+    d = pd.DataFrame({"qtd": qtd, "den": den}).fillna(0).reindex(range(1, 9), fill_value=0)
+    d.index.name = "id_ds"
+    d = d.reset_index()
     d["pct"] = d["qtd"] / d["den"].where(d["den"] > 0)
     d["DS"] = d["id_ds"].map(NOMES_DS)
     return d
 
 
+def barras_por_distrito(
+    d: pd.DataFrame, valor: str, titulo: str, formato: str | None = None, detalhes: bool = True
+):
+    dicas = ["DS:N", alt.Tooltip(f"{valor}:Q", title=titulo, format=formato)]
+    if detalhes:
+        outros = ("qtd", "den") if valor == "pct" else ("pct", "den")
+        titulos = {"qtd": "Quantidade", "den": "Denominador", "pct": "% do distrito"}
+        formatos = {"qtd": ",.0f", "den": ",.0f", "pct": ".1%"}
+        dicas.extend(alt.Tooltip(f"{campo}:Q", title=titulos[campo], format=formatos[campo]) for campo in outros)
+    return alt.Chart(d).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
+        y=alt.Y("DS:N", sort="-x", title=None),
+        x=alt.X(f"{valor}:Q", title=titulo, axis=alt.Axis(format=formato)),
+        color=alt.Color("DS:N", scale=ESCALA_DS, legend=None),
+        tooltip=dicas
+    ).properties(height=270)
+
+
 # ----------------------------------------------------------------------------- mapa
-def mapa(G: dict | None, tot: pd.DataFrame, modo: str, bolas: pd.DataFrame | None = None, medida: str = "Quantidade",
-         titulos: tuple = ("Quantidade", "% do distrito")):
+def mapa(
+    G: dict | None, tot: pd.DataFrame, modo: str, bolas: pd.DataFrame | None = None,
+    medida: str = "Quantidade", titulos: tuple[str, str] = ("Quantidade", "% do distrito")
+):
     """Bairros do Recife coloridos por DS ou pelo indicador do DS. Sem a malha, barras por DS."""
     v = tot.set_index("id_ds")
     col = {"Distrito Sanitário": None, "% de \"Sim\" (orientação sexual)": "prop_sim",
@@ -227,7 +329,7 @@ def mapa(G: dict | None, tot: pd.DataFrame, modo: str, bolas: pd.DataFrame | Non
         p = dict(f["properties"])
         d = p["id_ds"]
         p["valor"] = None if (col is None or d not in v.index) else float(v.loc[d, col])
-        p["cor"] = "#ecebe6" if (bolas is not None and col is None) else COR_DS.get(d, SEM_DADO)   # base neutra deixa as bolas em destaque
+        p["cor"] = "#ecebe6" if bolas is not None and col is None else COR_DS.get(d, SEM_DADO)
         feats.append({**f, "properties": p})
     tip = [alt.Tooltip("properties.bairro:N", title="Bairro"), alt.Tooltip("properties.DS:N", title="Distrito")]
     if col is None:
@@ -316,7 +418,14 @@ def ranking_ds(D: dict, comp, comp_ant) -> pd.DataFrame:
 
 # ----------------------------------------------------------------------------- páginas
 def visao_geral(D: dict):
-    st.markdown("# Visão Geral - Recife")
+    cabecalho("Visão Geral do Recife", "Acompanhe os principais indicadores e compare os distritos sanitários.")
+    with st.expander("Como ler esta tela"):
+        st.markdown(
+            "- **Cadastrados:** pessoas ativas no período selecionado automaticamente pelo dado mais recente.\n"
+            "- **“Sim” no dado real:** pessoas elegíveis que aceitaram informar orientação sexual.\n"
+            "- **Equipes abaixo de 15%:** equipes cujo indicador observado está abaixo do limite de atenção.\n"
+            "- Use os seletores para mudar o mapa e as barras; passe o cursor sobre gráficos para ver detalhes."
+        )
     comps = D["comps"]
     comp = comps[-1]
     ant = comps[-13] if len(comps) > 12 else comps[0]
@@ -333,28 +442,28 @@ def visao_geral(D: dict):
     cartao(c3, "Equipes com \"Sim\" abaixo de 15%", _pct(al.loc[per, "pct"]), al.loc[per, "pct"] - al.loc[per_ant, "pct"],
            False, f"{int(al.loc[per, 'n_alerta'])} de {int(al.loc[per, 'n_equipes'])} equipes · {_periodo(per)}")
     st.write("")
-    esq, dir_ = st.columns([1, 1.05], gap="large")
     tot = D["serie_ds"][D["serie_ds"]["competencia"] == comp]
     n_eq = D["monitoramento_equipe"].groupby("id_ds")["ine"].nunique()
-    with esq:
+    c_a, c_b, c_c = st.columns([1.3, 1.5, 1])
+    modo = c_a.selectbox("Colorir o mapa por", ["Distrito Sanitário", "% de \"Sim\" (orientação sexual)",
+                                               "% não informado (orientação sexual)"])
+    nome_indicador = c_b.selectbox("Indicador para círculos e barras", list(INDICADORES_NECESSIDADE))
+    medida = c_c.selectbox("Medida", ["Quantidade", "% do distrito"])
+    indicador = necessidade(D["fato_indicador_equipe"][D["fato_indicador_equipe"]["competencia"] == comp],
+                            INDICADORES_NECESSIDADE[nome_indicador])
+    titulos = (nome_indicador, "% do distrito")
+    extra_ = {int(r.id_ds): (_int(r.qtd) if medida == "Quantidade" else _pct(r.pct))
+              for r in indicador.itertuples()}
+    arq = geo.arquivo_malha()
+    G = carrega_geo(str(arq), arq.stat().st_mtime) if arq else None
+    mapa_col, barras_col = st.columns([1.1, 1.0], gap="large")
+    with mapa_col:
         st.markdown("##### Mapa por Distrito Sanitário")
-        c_a, c_b, c_c = st.columns([1.3, 1.5, 1])
-        modo = c_a.selectbox("Colorir por", ["Distrito Sanitário", "% de \"Sim\" (orientação sexual)",
-                                             "% não informado (orientação sexual)"])
-        nome_b = c_b.selectbox("Bolas vermelhas: onde há mais", list(BOLAS))
-        medida = c_c.selectbox("Medida", ["Quantidade", "% do distrito"])
-        bolas, extra = None, None
-        if BOLAS[nome_b]:
-            fl = D["fato_indicador_equipe"]
-            bolas = necessidade(fl[fl["competencia"] == comp], BOLAS[nome_b])
-            extra = {int(r.id_ds): (_int(r.qtd) if medida == "Quantidade" else _pct(r.pct)) for r in bolas.itertuples()}
-        arq = geo.arquivo_malha()
-        G = carrega_geo(str(arq), arq.stat().st_mtime) if arq else None
         lg, mp = st.columns([1.1, 3])
         with lg:
-            legenda_ds(tot, n_eq, modo, extra)
+            legenda_ds(tot, n_eq, modo, extra_)
         with mp:
-            st.altair_chart(mapa(G, tot, modo, bolas, medida), width="stretch")
+            st.altair_chart(mapa(G, tot, modo, indicador, medida, titulos), width="stretch")
         if G is None:
             st.warning("Mapa aguardando a malha de bairros do Recife em `painel/assets/` "
                        "(`bairros-do-recife.geojson`). Por ora, barras por DS.")
@@ -365,7 +474,26 @@ def visao_geral(D: dict):
                 st.caption(f"Propriedade do nome: `{G['propriedade_nome']}` · "
                            f"reprojetada de metros para graus: {'sim' if G['reprojetado'] else 'não'}")
                 st.dataframe(d[d["casamento"] != "exato"], width="stretch", hide_index=True)
-    with dir_:
+    with barras_col:
+        st.markdown("##### Comparação entre distritos")
+        st.caption(f"**{nome_indicador}** · compare quantidade ou percentual. Passe o cursor para ver o denominador.")
+        if medida == "% do distrito":
+            st.altair_chart(barras_por_distrito(indicador, "pct", "% do distrito", ".0%"), width="stretch")
+        else:
+            st.altair_chart(barras_por_distrito(indicador, "qtd", "Quantidade", ",.0f"), width="stretch")
+
+    ranking_col, tendencia_col = st.columns([1.1, 1.0], gap="large")
+    with ranking_col:
+        st.markdown("##### Ranking de Distritos")
+        r = ranking_ds(D, comp, comps[-7] if len(comps) > 6 else comps[0])
+        st.dataframe(r, width="stretch", hide_index=True, column_config={
+            "Distrito": st.column_config.TextColumn(width=70),
+            "% Sim (OS)": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1, width=120),
+            "% Não informado": st.column_config.NumberColumn(format="percent", width=95),
+            "Δ 6m (p.p.)": st.column_config.NumberColumn(format="%+.1f", width=80),
+            "Equipes <15%": st.column_config.NumberColumn(width=90)})
+        st.caption("Do menor para o maior “Sim”; equipes <15% estão abaixo do limite de atenção.")
+    with tendencia_col:
         h1, h2 = st.columns([3, 1])
         h1.markdown("##### Tendência por Distrito Sanitário")
         meses = h2.selectbox("Período", [6, 12, 24], format_func=lambda m: f"{m} meses", label_visibility="collapsed")
@@ -375,16 +503,6 @@ def visao_geral(D: dict):
                 index="competencia", columns="DS", values="prop_sim")
             t.index = [_mes(c) for c in t.index]
             st.dataframe(t.style.format("{:.1%}"), width="stretch")
-        st.markdown("##### Ranking de Distritos")
-        r = ranking_ds(D, comp, comps[-7] if len(comps) > 6 else comps[0])
-        st.dataframe(r, width="stretch", hide_index=True, column_config={
-            "Distrito": st.column_config.TextColumn(width=70),
-            "% Sim (OS)": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1, width=120),
-            "% Não informado": st.column_config.NumberColumn(format="percent", width=95),
-            "Δ 6m (p.p.)": st.column_config.NumberColumn(format="%+.1f", width=80),
-            "Equipes <15%": st.column_config.NumberColumn(width=90)})
-        st.caption("Do menor para o maior \"Sim\" (pessoa aceitou informar a orientação sexual). "
-                   "\"Equipes < 15%\": equipes com \"Sim\" abaixo de 15% no último quadrimestre.")
 
 
 def filtros(D: dict):
@@ -401,7 +519,7 @@ def filtros(D: dict):
 
 
 def preenchimento(D: dict):
-    st.markdown("# Adequação do Preenchimento")
+    cabecalho("Adequação do preenchimento", "Veja onde os campos de equidade estão completos e compare equipes e distritos.")
     ines, mon = filtros(D)
     comp = D["comps"][-1]
     f = D["fato_indicador_equipe"]
@@ -428,6 +546,7 @@ def preenchimento(D: dict):
             k: st.column_config.NumberColumn(format="percent") for k in ORDEM_CAMPOS})
     with dir_:
         st.markdown("##### Evolução da completude (município)")
+        st.caption("Completude = registros preenchidos ÷ registros esperados. OS e identidade de gênero consideram apenas pessoas elegíveis.")
         s = D["compl_serie"].copy()
         s["data"] = pd.to_datetime(s["competencia"].astype(str), format="%Y%m")
         ln = alt.Chart(s).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=40)).encode(
@@ -464,7 +583,22 @@ def preenchimento(D: dict):
         st.download_button("Baixar CSV", g.to_csv(index=False).encode("utf-8"), "monitoramento_usf.csv", "text/csv")
     with tab3:
         if D["qualidade"] is None:
-            st.info("Rode `python -m aps_sintetico validar` com o banco carregado para gerar o relatório.")
+            st.warning("O relatório Qualidade × gabarito ainda não foi gerado para esta pasta de saída.")
+            st.markdown(
+                "Ele compara as regras de qualidade do banco com os defeitos conhecidos no gabarito. "
+                "Por isso, precisa do PostgreSQL **carregado com esta mesma base**; gerar apenas os Parquet "
+                "ou executar `validar --sem-banco` não cria este relatório."
+            )
+            st.code(
+                ".\\.venv\\Scripts\\python.exe -m aps_sintetico validar --saida saida\\base",
+                language="powershell",
+            )
+            st.caption(
+                "Antes, configure `APS_DSN` para o banco PostgreSQL já carregado. "
+                "Depois de gerar o CSV, clique abaixo para atualizar esta aba."
+            )
+            if st.button("Verificar relatório novamente", key="recarregar_qualidade"):
+                st.rerun()
         else:
             st.dataframe(D["qualidade"], width="stretch", hide_index=True)
 
@@ -475,7 +609,7 @@ def _proximo(per: int) -> int:
 
 
 def prevencao(D: dict):
-    st.markdown("# Prevenção IA")
+    cabecalho("Prevenção IA", "Consulte a fila de equipes que podem precisar de apoio no próximo quadrimestre.")
     p = D["predicoes"]
     ml = D["saida"] / "ml"
     if p is not None and "score_alerta" not in p and "prob_alerta" in p:
@@ -556,6 +690,30 @@ def prevencao(D: dict):
             st.altair_chart(alt.Chart(d).mark_bar(color=COR_DS[1]).encode(
                 y=alt.Y("variavel:N", sort="-x", title=None), x=alt.X("queda_ap:Q", title="Queda no AP"),
                 tooltip=["variavel:N", alt.Tooltip("queda_ap:Q", format=".3f")]).properties(height=260), width="stretch")
+        elif R.get("escolhido") == "persistencia":
+            st.info(
+                "O modelo escolhido foi Persistência (regra), não um modelo treinado. "
+                "Por isso, não existe importância por permutação para exibir."
+            )
+            st.caption(
+                "Nesta regra, pesa o preenchimento atual: score de risco maior corresponde a menor proporção atual de “Sim”. "
+                "Abaixo estão as 15 equipes priorizadas para o próximo quadrimestre."
+            )
+            d = u.sort_values("score_alerta", ascending=False).head(15)
+            st.altair_chart(alt.Chart(d).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
+                y=alt.Y("nome_equipe:N", sort=alt.SortField(field="score_alerta", order="descending"),
+                        title=None, axis=alt.Axis(labelLimit=260)),
+                x=alt.X("prop_sim_os:Q", title="% de “Sim” atual", axis=alt.Axis(format="%")),
+                color=alt.Color("DS:N", scale=ESCALA_DS, legend=None),
+                tooltip=["nome_equipe:N", "nome_unidade:N", "DS:N",
+                         alt.Tooltip("prop_sim_os:Q", title="% de “Sim” atual", format=".1%"),
+                         alt.Tooltip("score_alerta:Q", title="Score de risco", format=".3f")]
+            ).properties(height=max(260, 24 * len(d))), width="stretch")
+        else:
+            st.warning(
+                "O arquivo de importância do modelo não está nesta pasta. "
+                "Execute `python -m aps_sintetico ml` para gerar novamente os resultados."
+            )
 
 
 def _por_que(D: dict, comp: pd.DataFrame, R: dict):
@@ -612,14 +770,18 @@ def _mapa_previsao(D: dict, prox: pd.DataFrame):
     d = pd.read_parquet(ml / "distritos.parquet")
     al = prox.assign(alerta=prox["alerta"].astype(int)).groupby("id_ds").agg(qtd_alerta=("alerta", "sum"), equipes_tot=("ine", "nunique")).reset_index()
     d = d.merge(al, on="id_ds", how="left")
-    st.caption("Bolas vermelhas = onde a previsão indica mais necessidade de apoio no próximo quadrimestre. Quanto maior a bola, maior a necessidade.")
-    medida = st.radio("Tamanho da bola", ["Equipes previstas em alerta", "Distância do melhor distrito (menor Sim previsto)"], horizontal=True)
+    st.caption("Os círculos vermelhos e as barras comparam a necessidade prevista entre distritos; não representam probabilidades individuais.")
+    medida = st.radio("Indicador das barras", ["Equipes previstas em alerta", "Diferença para o distrito com maior Sim previsto"], horizontal=True)
     if medida.startswith("Equipes"):
-        b = pd.DataFrame({"id_ds": d["id_ds"], "qtd": d["qtd_alerta"].fillna(0), "pct": d["qtd_alerta"].fillna(0) / d["equipes_tot"].where(d["equipes_tot"] > 0)})
+        b = pd.DataFrame({"id_ds": d["id_ds"], "qtd": d["qtd_alerta"].fillna(0),
+                          "pct": d["qtd_alerta"].fillna(0) / d["equipes_tot"].where(d["equipes_tot"] > 0),
+                          "den": d["equipes_tot"]})
         tit = ("Equipes em alerta", "% das equipes do distrito")
     else:
-        b = pd.DataFrame({"id_ds": d["id_ds"], "qtd": (d["sim_previsto"].max() - d["sim_previsto"]) * 100, "pct": d["sim_previsto"]})
-        tit = ("p.p. abaixo do melhor distrito", "Sim previsto")
+        b = pd.DataFrame({"id_ds": d["id_ds"], "qtd": (d["sim_previsto"].max() - d["sim_previsto"]) * 100,
+                          "pct": d["sim_previsto"], "den": d["equipes_tot"]})
+        tit = ("p.p. abaixo do maior Sim previsto", "Sim previsto")
+    b["DS"] = b["id_ds"].map(NOMES_DS)
     arq = geo.arquivo_malha()
     G = carrega_geo(str(arq), arq.stat().st_mtime) if arq else None
     comp = D["comps"][-1]
@@ -636,6 +798,9 @@ def _mapa_previsao(D: dict, prox: pd.DataFrame):
             st.altair_chart(mapa(G, tot, "Distrito Sanitário", b, "Quantidade", tit), width="stretch")
         if G is None:
             st.warning("Mapa aguardando a malha de bairros em `painel/assets/`.")
+        st.markdown("##### Comparação por distrito")
+        valor_format = ",.0f" if medida.startswith("Equipes") else ".1f"
+        st.altair_chart(barras_por_distrito(b, "qtd", tit[0], valor_format, detalhes=False), width="stretch")
     with dir_:
         st.markdown("##### Sim atual × previsto")
         m = d.assign(DS=d["id_ds"].map(NOMES_DS)).melt(id_vars=["DS", "ordem_necessidade"], value_vars=["sim", "sim_previsto"], var_name="Medida", value_name="Sim")
@@ -665,7 +830,7 @@ def _distritos_ml(D: dict):
     R = json.loads((ml / "resumo_distritos.json").read_text(encoding="utf-8"))
     d["DS"] = d["id_ds"].map(NOMES_DS)
     st.caption("Quanto de \"Sim\" cada Distrito Sanitário terá no próximo quadrimestre (8 distritos × quadrimestres, "
-               "mesmas regras anti-vazamento). Menor \"Sim\" previsto = distrito que mais precisa de apoio (bolas vermelhas do mapa).")
+               "mesmas regras anti-vazamento). Menor \"Sim\" previsto = distrito que mais precisa de apoio.")
     k1, k2 = st.columns(2)
     pior = d.sort_values("sim_previsto").iloc[0]
     cartao(k1, "Distrito que mais precisa", pior["DS"], None, None, f"Sim previsto {_pct(pior['sim_previsto'])}")
@@ -691,15 +856,29 @@ def _distritos_ml(D: dict):
 
 def main():
     st.set_page_config(page_title="Nexus Data · CESAR School", page_icon="🩺", layout="wide")
+    aplica_estilo()
+    if not autentica():
+        return
     saida = _args()
     if not (saida / "analitica" / "fato_painel_ml.parquet").exists():
         st.error(f"Não há tabelas analíticas em {saida}. Rode `python -m aps_sintetico tudo` antes.")
         return
-    D = carrega(str(saida))
+    qualidade = saida / "relatorios" / "qualidade_vs_gabarito.csv"
+    qualidade_mtime = qualidade.stat().st_mtime if qualidade.exists() else None
+    D = carrega(str(saida), qualidade_mtime)
     with st.sidebar:
         st.markdown("## Nexus **Data**")
-        st.caption("CESAR School")
-        pagina = st.radio("Navegação", ["Visão Geral", "Ad. Preenchimento", "Prevenção IA", "Preenchimento Virtual", "Banco de Dados", "SQL e Inferência"], label_visibility="collapsed")
+        st.caption(f"CESAR School · Perfil: **{st.session_state['perfil']}**")
+        st.divider()
+        st.caption("Escolha uma seção para navegar pelo painel.")
+        if st.session_state.get("pagina") not in PAGINAS:
+            st.session_state["pagina"] = PAGINAS[0]
+        for opcao in PAGINAS:
+            if st.button(opcao, key=f"nav_{opcao}", type="primary" if st.session_state["pagina"] == opcao else "secondary",
+                         use_container_width=True):
+                st.session_state["pagina"] = opcao
+                st.rerun()
+        pagina = st.session_state["pagina"]
         st.divider()
         man = D["manifesto"]
         try:
@@ -709,6 +888,11 @@ def main():
         st.markdown(f"**Última atualização**  \n{quando}")
         st.caption(f"Cenário `{man['nome']}` · escala {man['escala']} · semente {man['semente']}  \n"
                    "**Dados sintéticos** – não representam pessoas reais.")
+        st.divider()
+        if st.button("Sair", use_container_width=True):
+            st.session_state.pop("usuario", None)
+            st.session_state.pop("perfil", None)
+            st.rerun()
     {"Visão Geral": visao_geral, "Ad. Preenchimento": preenchimento, "Prevenção IA": prevencao,
      "Preenchimento Virtual": lambda D: extra.preenchimento_virtual(D, saida),
      "Banco de Dados": lambda D: banco.pagina(D, saida, COR_DS),
