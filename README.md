@@ -384,6 +384,8 @@ A camada analítica para MySQL é a de Parquet (`python -m aps_sintetico analiti
 
 O mapa coroplético usa o GeoJSON dos bairros em `painel/assets/bairros-do-recife.geojson` (dados abertos da Prefeitura), que já vem no repositório. Se o arquivo for removido, o painel mostra barras por DS no lugar do mapa. Para abrir o painel direto numa pasta de saída: `streamlit run painel/app.py -- --saida saida/<cenário>`. Detalhes em `painel/LEIAME.md`.
 
+O painel oferece acesso local para Gestor e Analista e compara os indicadores por distrito em barras, além do mapa. Consulte o [Guia de uso do painel](painel/GUIA_USUARIO.md) para navegação, interpretação dos indicadores e geração do relatório Qualidade × gabarito.
+
 **Inferência** (`inferencia`). Compara cada método com a verdade sintética:
 
 - Intervalo de Wilson: cobertura.

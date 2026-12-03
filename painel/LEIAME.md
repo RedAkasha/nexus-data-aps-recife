@@ -1,5 +1,7 @@
 # Painel Nexus Data – como usar
 
+Para entender as páginas, filtros, gráficos, login e relatórios, consulte o [Guia de uso do painel](GUIA_USUARIO.md).
+
 Estes arquivos substituem os de mesmo nome no repositório (`painel/`, `.streamlit/`, `pyproject.toml`, `requirements.txt`).
 
 1. Instale: `pip install -e ".[painel]"` (traz streamlit, altair, shapely e pyproj).

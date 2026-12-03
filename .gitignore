@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 venv/
 .env
+.streamlit/secrets.toml
 .pytest_cache/
 .ruff_cache/
 # saídas geradas (reprodutíveis pela semente; não versionar)
