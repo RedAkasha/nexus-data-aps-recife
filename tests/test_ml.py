@@ -15,7 +15,7 @@ def test_ml_sem_vazamento_e_saidas(saida):
     assert r["auditoria_vazamento"]["colunas_proibidas_nas_variaveis"] == []
     assert res["escolhido"].sum() == 1 and set(res["modelo"]) >= {"persistencia", "logistica", "floresta"}
     p = pd.read_parquet(saida / "ml" / "predicoes.parquet")
-    assert p["prob_alerta"].between(0, 1).all() and {"teste", "proximo"} <= set(p["fase"])
+    assert p["score_alerta"].between(0, 1).all() and {"teste", "proximo"} <= set(p["fase"])
     assert (saida / "ml" / "JUSTIFICATIVA.md").exists()
 
 
