@@ -311,7 +311,7 @@ def mapa(
 ):
     """Bairros do Recife coloridos por DS ou pelo indicador do DS. Sem a malha, barras por DS."""
     v = tot.set_index("id_ds")
-    col = {"Distrito Sanitário": None, "% de \"Sim\" (orientação sexual)": "prop_sim",
+    col = {"Sem filtro": None, "Distrito Sanitário": None, "% de \"Sim\" (orientação sexual)": "prop_sim",
            "% não informado (orientação sexual)": "prop_ni"}[modo]
     if G is None:
         d = tot.assign(DS=tot["id_ds"].map(NOMES_DS))
@@ -329,7 +329,7 @@ def mapa(
         p = dict(f["properties"])
         d = p["id_ds"]
         p["valor"] = None if (col is None or d not in v.index) else float(v.loc[d, col])
-        p["cor"] = "#ecebe6" if bolas is not None and col is None else COR_DS.get(d, SEM_DADO)
+        p["cor"] = COR_DS.get(d, SEM_DADO)
         feats.append({**f, "properties": p})
     tip = [alt.Tooltip("properties.bairro:N", title="Bairro"), alt.Tooltip("properties.DS:N", title="Distrito")]
     if col is None:
@@ -351,7 +351,7 @@ def mapa(
     camadas = [bairros, contorno]
     if bolas is not None:
         col_b = "qtd" if medida == "Quantidade" else "pct"
-        pts = pd.DataFrame(G["rotulos"]).merge(bolas, on="id_ds")
+        pts = pd.DataFrame(G["rotulos"]).merge(bolas.drop(columns="DS"), on="id_ds")
         pts["valor"] = pts[col_b].fillna(0)
         top = float(pts["valor"].max()) or 1.0
         bol = alt.Chart(pts).mark_circle(color="#d03b3b", opacity=0.72, stroke="#7a1d1d", strokeWidth=1.2).encode(
@@ -445,15 +445,26 @@ def visao_geral(D: dict):
     tot = D["serie_ds"][D["serie_ds"]["competencia"] == comp]
     n_eq = D["monitoramento_equipe"].groupby("id_ds")["ine"].nunique()
     c_a, c_b, c_c = st.columns([1.3, 1.5, 1])
-    modo = c_a.selectbox("Colorir o mapa por", ["Distrito Sanitário", "% de \"Sim\" (orientação sexual)",
-                                               "% não informado (orientação sexual)"])
-    nome_indicador = c_b.selectbox("Indicador para círculos e barras", list(INDICADORES_NECESSIDADE))
-    medida = c_c.selectbox("Medida", ["Quantidade", "% do distrito"])
-    indicador = necessidade(D["fato_indicador_equipe"][D["fato_indicador_equipe"]["competencia"] == comp],
-                            INDICADORES_NECESSIDADE[nome_indicador])
+    modo = c_a.selectbox(
+        "Colorir o mapa por",
+        ["Sem filtro", "% de \"Sim\" (orientação sexual)", "% não informado (orientação sexual)"],
+        help="Sem filtro mantém uma cor própria para cada Distrito Sanitário.",
+    )
+    nome_indicador = c_b.selectbox(
+        "Indicador para círculos e barras",
+        ["Sem filtro", *INDICADORES_NECESSIDADE],
+        help="Sem filtro oculta os círculos e a comparação; escolha um indicador para exibi-los.",
+    )
+    medida = c_c.selectbox("Medida", ["Quantidade", "% do distrito"], disabled=nome_indicador == "Sem filtro")
+    indicador = None
+    if nome_indicador != "Sem filtro":
+        indicador = necessidade(
+            D["fato_indicador_equipe"][D["fato_indicador_equipe"]["competencia"] == comp],
+            INDICADORES_NECESSIDADE[nome_indicador],
+        )
     titulos = (nome_indicador, "% do distrito")
-    extra_ = {int(r.id_ds): (_int(r.qtd) if medida == "Quantidade" else _pct(r.pct))
-              for r in indicador.itertuples()}
+    extra_ = ({int(r.id_ds): (_int(r.qtd) if medida == "Quantidade" else _pct(r.pct))
+               for r in indicador.itertuples()} if indicador is not None else None)
     arq = geo.arquivo_malha()
     G = carrega_geo(str(arq), arq.stat().st_mtime) if arq else None
     mapa_col, barras_col = st.columns([1.1, 1.0], gap="large")
@@ -476,11 +487,14 @@ def visao_geral(D: dict):
                 st.dataframe(d[d["casamento"] != "exato"], width="stretch", hide_index=True)
     with barras_col:
         st.markdown("##### Comparação entre distritos")
-        st.caption(f"**{nome_indicador}** · compare quantidade ou percentual. Passe o cursor para ver o denominador.")
-        if medida == "% do distrito":
-            st.altair_chart(barras_por_distrito(indicador, "pct", "% do distrito", ".0%"), width="stretch")
+        if indicador is None:
+            st.info("Sem filtro selecionado. Escolha um indicador para exibir círculos e barras.")
         else:
-            st.altair_chart(barras_por_distrito(indicador, "qtd", "Quantidade", ",.0f"), width="stretch")
+            st.caption(f"**{nome_indicador}** · compare quantidade ou percentual. Passe o cursor para ver o denominador.")
+            if medida == "% do distrito":
+                st.altair_chart(barras_por_distrito(indicador, "pct", "% do distrito", ".0%"), width="stretch")
+            else:
+                st.altair_chart(barras_por_distrito(indicador, "qtd", "Quantidade", ",.0f"), width="stretch")
 
     ranking_col, tendencia_col = st.columns([1.1, 1.0], gap="large")
     with ranking_col:

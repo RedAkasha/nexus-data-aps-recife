@@ -55,10 +55,10 @@ Apresenta três cartões: cadastros ativos, proporção de pessoas elegíveis qu
 
 Na seção **Mapa por Distrito Sanitário**, o mapa e as barras aparecem lado a lado:
 
-1. **Colorir por** escolhe o que as cores do mapa representam: distrito, proporção de “Sim” ou proporção sem informação.
-2. **Indicador para círculos e barras** escolhe o grupo comparado entre os distritos.
-3. **Medida** alterna entre quantidade e percentual do denominador daquele indicador.
-4. Os círculos vermelhos mostram a distribuição espacial; as barras permitem comparar os valores dos distritos lado a lado.
+1. **Colorir o mapa por** começa em **Sem filtro**, com uma cor própria para cada distrito. Selecione uma proporção para colorir o mapa em azul.
+2. **Indicador para círculos e barras** também começa em **Sem filtro**; nesse estado, não há círculos nem gráfico de comparação.
+3. Escolha um indicador para mostrar círculos vermelhos no mapa e barras comparativas ao lado. Se também selecionar uma proporção em **Colorir o mapa por**, as duas camadas serão combinadas.
+4. **Medida** alterna entre quantidade e percentual do denominador do indicador.
 5. Passe o cursor sobre um círculo ou uma barra para consultar valores e denominadores.
 
 Logo abaixo do mapa, à esquerda, **Ranking de Distritos** ordena os distritos pela proporção observada. À direita, a tendência apresenta a evolução da proporção de “Sim”; escolha 6, 12 ou 24 meses e abra **Ver como tabela** para consultar os valores.
