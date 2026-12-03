@@ -1,6 +1,6 @@
 # Pipeline, bancos e entrega (Etapa 06)
 
-Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `painel-visao-geral`)
+Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `main`)
 
 ## Pipeline: da origem ao consumo
 1. **Origem:** Censo 2022 (IBGE), PNS 2019, Spizzirri et al. 2021, Boletim 01/2025 e planilha de monitoramento (`dados/parametros/`).
@@ -29,7 +29,6 @@ Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `pai
 ## Como executar
 ```
 git clone https://github.com/RedAkasha/nexus-data-aps-recife.git && cd nexus-data-aps-recife
-git checkout painel-visao-geral
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[painel]"
 python -m aps_sintetico gerar --escala 0.1 --saida saida/base
