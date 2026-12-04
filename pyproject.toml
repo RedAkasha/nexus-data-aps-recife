@@ -22,7 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 banco = ["psycopg[binary]>=3.1"]
 painel = ["streamlit>=1.50", "altair>=5", "shapely>=2", "pyproj>=3.6"]
-ml = ["mlflow>=2.10"]
+ml = ["mlflow==3.18.0", "matplotlib>=3.8"]
 coleta = ["requests>=2.31"]
 docs = ["python-docx>=1.1"]
 dev = ["pytest>=8", "ruff>=0.4"]

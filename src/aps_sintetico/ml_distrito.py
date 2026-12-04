@@ -19,9 +19,12 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error
+from sklearn.model_selection import LeaveOneOut, cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
+
+from .ml import _mlflow, _seguinte, periodos_completos
 
 NUM = ["sim", "nao", "ni", "sim_ig", "lag1", "lag2", "mm3", "atraso", "acoes"]
 ORDEM = {"persistencia": 0, "media_movel_3": 1, "ridge": 2, "arvore": 3, "floresta": 4}
@@ -43,6 +46,9 @@ def painel(saida: Path) -> pd.DataFrame:
     g["lag1"], g["lag2"] = a.shift(1), a.shift(2)
     g["mm3"] = g[["sim", "lag1", "lag2"]].mean(axis=1)
     g["alvo"] = a.shift(-1)
+    completos = periodos_completos(saida)
+    g = g[g["periodo"].isin(completos)].copy()
+    g.loc[~g["periodo"].map(_seguinte).isin(completos), "alvo"] = np.nan
     return g
 
 
@@ -58,7 +64,7 @@ def escolhe_modelo(cv: dict) -> tuple[str, list[str]]:
     return min(elegiveis, key=lambda k: ORDEM[k]), elegiveis
 
 
-def treina(saida: Path, n_teste: int = 2, semente: int = 20261022) -> pd.DataFrame:
+def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: bool = False) -> pd.DataFrame:
     saida = Path(saida)
     g = painel(saida)
     d = g[g["alvo"].notna()]
@@ -83,10 +89,30 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022) -> pd.DataFra
             erros.append(mean_absolute_error(b["alvo"], prev(nome, a, b)))
         cv[nome] = (float(np.mean(erros)), float(np.std(erros, ddof=1) / np.sqrt(len(erros))))
     escolhido, elegiveis = escolhe_modelo(cv)
+    # Leave-One-Out só no treino, como comparação: ignora a ordem do tempo (vê o futuro do distrito), por isso
+    # NÃO decide o modelo. Cobre também os primeiros períodos: o valor não é diretamente comparável ao walk-forward.
+    loo = {}
+    for nome in ORDEM:
+        p = prev(nome, tr, tr) if nome not in ests else cross_val_predict(pipe(ests[nome]), tr[X], tr["alvo"],
+                                                                         cv=LeaveOneOut(), n_jobs=-1)
+        loo[nome] = float(mean_absolute_error(tr["alvo"], p)) * 100
+    mlf = _mlflow(usar_mlflow)
+    if mlf:
+        mlf.set_experiment("aps_recife_previsao_distrito")
     for nome in ORDEM:
         p = prev(nome, tr, te)
         res.append({"modelo": nome, "nome": NOMES[nome], "cv_mae_pp": cv[nome][0] * 100, "cv_ep_pp": cv[nome][1] * 100,
+                    "loo_mae_pp": loo[nome],
                     "teste_mae_pp": mean_absolute_error(te["alvo"], p) * 100, "escolhido": nome == escolhido})
+        if mlf:
+            with mlf.start_run(run_name=nome):
+                pars = {k: v for k, v in (ests[nome].get_params() if nome in ests else {}).items() if v is not None}
+                mlf.log_params({"modelo": nome, "n_treino": len(tr), "n_teste": len(te), **pars})
+                mlf.log_metrics({k: v for k, v in res[-1].items() if isinstance(v, float)})
+                if nome in ests:
+                    import mlflow.sklearn
+                    mlflow.sklearn.log_model(clone(pipe(ests[nome])).fit(tr[X], tr["alvo"]), name="modelo",
+                                             serialization_format="cloudpickle")
     res = pd.DataFrame(res)
     ult = g[g["periodo"] == g["periodo"].max()].copy()
     if escolhido in ests:

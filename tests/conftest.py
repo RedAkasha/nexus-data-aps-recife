@@ -20,6 +20,9 @@ def saida(tmp_path_factory):
 
 
 def banco_disponivel() -> bool:
+    # os testes de banco APAGAM os esquemas: só rodam com um banco de testes declarado
+    if not os.environ.get("APS_TESTE_BANCO"):
+        return False
     try:
         import psycopg
         from aps_sintetico.carga import dsn
@@ -30,4 +33,4 @@ def banco_disponivel() -> bool:
 
 
 precisa_banco = pytest.mark.skipif(not banco_disponivel() and not os.environ.get("APS_EXIGE_BANCO"),
-                                   reason="PostgreSQL indisponível (defina APS_DSN)")
+                                   reason="PostgreSQL indisponível (defina APS_DSN para um banco SÓ de testes e APS_TESTE_BANCO=1)")

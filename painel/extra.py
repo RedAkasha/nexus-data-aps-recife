@@ -16,6 +16,11 @@ import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+try:
+    import estilo                 # painel aberto pelo Streamlit
+except ModuleNotFoundError:
+    from painel import estilo     # importado como painel.<módulo> (testes)
 from scipy import stats
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -140,7 +145,7 @@ def _sincroniza_estrutura(con, saida: Path, D: dict):
 
 
 def preenchimento_virtual(D: dict, saida: Path):
-    st.markdown("# Preenchimento Virtual")
+    estilo.cabecalho("Preenchimento Virtual", "Simule o formulário de cadastro e veja os cruzamentos.")
     st.caption("Simula o formulário: cada envio é UMA pessoa que declara tudo ao mesmo tempo. Fica num banco relacional "
                "(pessoa + tabelas de domínio + deficiência N:N) e alimenta o cruzamento abaixo.")
     con = abre_banco(saida)
@@ -319,7 +324,7 @@ def _chi2_equipes(D: dict) -> pd.DataFrame:
 
 
 def sql_inferencia(D: dict, saida: Path, cores: dict):
-    st.markdown("# SQL e Inferência")
+    estilo.cabecalho("SQL e Inferência", "Consultas SQL e inferência estatística por equipe.")
     t1, t2, t3 = st.tabs(["Consultas SQL", "KPI χ² por equipe", "Inferência × referências"])
     with t1:
         nome = st.selectbox("Consulta", list(CONSULTAS))
