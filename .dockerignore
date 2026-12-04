@@ -1,0 +1,10 @@
+.git
+.venv
+venv
+saida
+mlruns
+mlartifacts
+mlflow.db
+.env
+.streamlit/secrets.toml
+**/__pycache__

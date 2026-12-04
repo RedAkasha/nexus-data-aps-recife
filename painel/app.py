@@ -32,6 +32,7 @@ sys.path.insert(0, str(RAIZ / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 import banco
+import estilo
 import extra
 import geo
 
@@ -135,48 +136,13 @@ def carrega_geo(caminho: str, mtime: float) -> dict:
     return geo.carregar(caminho)
 
 
-def aplica_estilo():
-    st.markdown(
-        """
-        <style>
-        .stApp { background: #f5f7fb; color: #172b4d; }
-        [data-testid="stAppViewContainer"] .main .block-container {
-            max-width: 1440px; padding-top: 1.8rem; padding-bottom: 3rem;
-        }
-        [data-testid="stSidebar"] { background: #eef2f7; }
-        [data-testid="stMetric"], [data-testid="stExpander"] {
-            background: #fff; border: 1px solid #e1e7ef; border-radius: 12px;
-        }
-        [data-testid="stMetric"] { padding: .8rem 1rem; }
-        h1, h2, h3 { color: #17324d; letter-spacing: -.02em; }
-        .painel-cabecalho { padding: .25rem 0 1rem; }
-        .painel-eyebrow {
-            color: #2563a6; font-size: .75rem; font-weight: 700;
-            letter-spacing: .12em; margin: 0 0 .4rem; text-transform: uppercase;
-        }
-        .painel-cabecalho h1 { font-size: 2rem; margin: 0 0 .35rem; }
-        .painel-subtitulo { color: #526579; font-size: 1rem; margin: 0; }
-        .stButton > button, .stDownloadButton > button {
-            border-radius: 8px; font-weight: 600;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def autentica() -> bool:
     if st.session_state.get("perfil") in PERFIS.values():
         return True
 
-    st.markdown(
-        "<div class='painel-cabecalho'>"
-        "<p class='painel-eyebrow'>Nexus Data · APS Recife</p>"
-        "<h1>Acesse o painel</h1>"
-        "<p class='painel-subtitulo'>Entre com seu usuário para consultar os indicadores.</p>"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    estilo.barra()
+    estilo.cabecalho("Nexus Data", "Transformando dados da Atenção Primária em inteligência para planejamento, "
+                     "monitoramento e tomada de decisão.", alta=True)
     try:
         credenciais = st.secrets["credentials"]
     except (StreamlitSecretNotFoundError, KeyError):
@@ -199,17 +165,6 @@ def autentica() -> bool:
             st.error("Usuário ou senha inválidos.")
     st.caption("Acesso demonstrativo. Antes de publicar o painel, substitua as senhas por credenciais fortes.")
     return False
-
-
-def cabecalho(titulo: str, descricao: str):
-    st.markdown(
-        f"<div class='painel-cabecalho'>"
-        f"<p class='painel-eyebrow'>Nexus Data · APS Recife</p>"
-        f"<h1>{titulo}</h1>"
-        f"<p class='painel-subtitulo'>{descricao}</p>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
 
 
 # ----------------------------------------------------------------------------- formatação
@@ -241,7 +196,7 @@ def cartao(col, titulo, valor, delta, bom_se_sobe: bool | None, nota="", rel=Fal
         cor = INK2 if bom_se_sobe is None else ("#006300" if (delta > 0) == bom_se_sobe else "#d03b3b")
     d = f"<span style='color:{cor};font-weight:600'>{seta} {_delta(delta, rel)}</span>" if seta else ""
     col.markdown(
-        f"<div style='border:1px solid #d9d8d4;border-radius:10px;padding:14px 16px;height:100%'>"
+        f"<div class='nexus-cartao'>"
         f"<div style='color:{INK2};font-size:0.9rem'>{titulo}</div>"
         f"<div style='font-size:2rem;font-weight:700;line-height:1.2'>{valor} "
         f"<span style='font-size:0.95rem'>{d}</span></div>"
@@ -418,7 +373,7 @@ def ranking_ds(D: dict, comp, comp_ant) -> pd.DataFrame:
 
 # ----------------------------------------------------------------------------- páginas
 def visao_geral(D: dict):
-    cabecalho("Visão Geral do Recife", "Acompanhe os principais indicadores e compare os distritos sanitários.")
+    estilo.cabecalho("Visão Geral do Recife", "Acompanhe os principais indicadores e compare os distritos sanitários.")
     with st.expander("Como ler esta tela"):
         st.markdown(
             "- **Cadastrados:** pessoas ativas no período selecionado automaticamente pelo dado mais recente.\n"
@@ -533,7 +488,7 @@ def filtros(D: dict):
 
 
 def preenchimento(D: dict):
-    cabecalho("Adequação do preenchimento", "Veja onde os campos de equidade estão completos e compare equipes e distritos.")
+    estilo.cabecalho("Adequação do preenchimento", "Veja onde os campos de equidade estão completos e compare equipes e distritos.")
     ines, mon = filtros(D)
     comp = D["comps"][-1]
     f = D["fato_indicador_equipe"]
@@ -623,7 +578,7 @@ def _proximo(per: int) -> int:
 
 
 def prevencao(D: dict):
-    cabecalho("Prevenção IA", "Consulte a fila de equipes que podem precisar de apoio no próximo quadrimestre.")
+    estilo.cabecalho("Prevenção IA", "Consulte a fila de equipes que podem precisar de apoio no próximo quadrimestre.")
     p = D["predicoes"]
     ml = D["saida"] / "ml"
     if p is not None and "score_alerta" not in p and "prob_alerta" in p:
@@ -645,7 +600,7 @@ def prevencao(D: dict):
             f"(treino até {_periodo(a['ultimo_periodo_treino'])}, teste a partir de {_periodo(a['primeiro_periodo_teste'])}).\n"
             "3. **Validação walk-forward** (janela que cresce no tempo) para escolher modelo e limiar.\n"
             "4. **Pré-processamento dentro do pipeline:** médias/padronização aprendidas só no treino de cada etapa.\n"
-            "5. **Teste usado uma única vez**, com hiperparâmetros fixados antes (sem busca no teste).\n"
+            "5. **Teste fora de qualquer escolha automática**, com hiperparâmetros escolhidos só no treino (Grid/Random Search temporal).\n"
             "6. **Auditoria automática** que interrompe a execução se o treino não for anterior ao teste, se "
             f"entrar coluna-alvo nas variáveis, ou se rótulos embaralhados \"funcionarem\" (aqui: AP "
             f"{a['ap_com_rotulos_embaralhados']:.2f} ≈ acaso {a['prevalencia_teste']:.2f}).\n"
@@ -681,7 +636,7 @@ def prevencao(D: dict):
         c["Etapa"] = c["Etapa"].map({"cv_ap": "Walk-forward (treino)", "ap": "Teste"})
         ch = alt.Chart(c).mark_bar().encode(
             x=alt.X("nome:N", title=None, sort=comp["nome"].tolist(), axis=alt.Axis(labelAngle=0)),
-            xOffset="Etapa:N", y=alt.Y("AP:Q", scale=alt.Scale(domain=[0.9, 1.0]), title="AP (precisão–revocação)"),
+            xOffset="Etapa:N", y=alt.Y("AP:Q", scale=alt.Scale(domain=[0, 1]), title="AP (precisão–revocação)"),
             color=alt.Color("Etapa:N", scale=alt.Scale(range=[COR_DS[1], COR_DS[2]]), legend=alt.Legend(orient="bottom", title=None)),
             tooltip=["nome:N", "Etapa:N", alt.Tooltip("AP:Q", format=".3f")])
         st.altair_chart(ch.properties(height=260), width="stretch")
@@ -689,7 +644,7 @@ def prevencao(D: dict):
             "nome": "Modelo", "cv_ap": "AP walk-forward", "ap": "AP teste", "auc": "AUC", "precisao": "Precisão",
             "revocacao": "Revocação", "f1": "F1", "rev_novos": "Novos alertas achados", "escolhido": "Definitivo"})
         st.dataframe(vis, width="stretch", hide_index=True)
-        st.caption("O eixo começa em 0,90 para enxergar a diferença: todos os modelos ficam muito próximos da regra de persistência.")
+        st.caption("Todos os modelos ficam muito próximos da regra de persistência.")
     with t3:
         _por_que(D, comp, R)
     with t5:
@@ -698,6 +653,9 @@ def prevencao(D: dict):
         _mapa_previsao(D, prox)
     with t4:
         im = ml / "importancia.csv"
+        if im.exists() and R.get("escolhido") == "persistencia":
+            st.info(f"O modelo definitivo é a regra de persistência. O gráfico explica o melhor modelo treinado "
+                    f"({R.get('modelo_explicado', 'modelo treinado')}), para comparação.")
         if im.exists():
             d = pd.read_csv(im).head(8)
             st.caption("Quanto o AP cai no teste quando a variável é embaralhada.")
@@ -742,7 +700,7 @@ def _por_que(D: dict, comp: pd.DataFrame, R: dict):
     st.markdown("#### Por que esses modelos")
     st.markdown(
         "Comparamos do mais simples ao mais complexo: **persistência** (repetir o valor atual, o piso a vencer), **regressão logística** "
-        "(equipes) ou **ridge** (distritos), **árvore de decisão**, **KNN** e **floresta aleatória**. Os simples são explicáveis para a "
+        "(equipes) ou **ridge** (distritos), **árvore de decisão**, **KNN**, **floresta aleatória** e **AdaBoost**. Os simples são explicáveis para a "
         "equipe de saúde; os complexos testam se há padrão que os simples não pegam.")
     st.markdown("#### Como escolhemos o definitivo")
     st.markdown(
@@ -758,14 +716,14 @@ def _por_que(D: dict, comp: pd.DataFrame, R: dict):
     st.markdown("#### O que descobrimos (resultado honesto)")
     st.markdown(
         "- A **regra simples (persistência) empata ou ganha** dos modelos: o \"Sim\" de uma equipe ou distrito muda pouco de um "
-        "quadrimestre para o outro (cerca de 95% das equipes mantêm o estado e os distritos variam menos de 1 p.p.).\n"
-        "- Mantemos o modelo aprendido porque ele dá uma **pontuação contínua de risco** e é explicável, mas a conclusão para a cliente é "
+        "quadrimestre para o outro (cerca de 98% das equipes mantêm o estado e os distritos variam menos de 1 p.p.).\n"
+        "- Por isso o modelo definitivo é a **persistência**: alerta quem tem menos de 15% de \"Sim\" hoje. A conclusão para a cliente é "
         "que **o melhor indicador do futuro é o nível atual**: o apoio deve ir para quem já está baixo.\n"
         "- O ganho do ML está em organizar a **fila de prioridade** e em medir com rigor, não em adivinhar mudanças.")
     st.markdown("#### Como evitamos vazamento de dados")
     st.markdown(
         "Variáveis só usam dados até o fim do quadrimestre; o alvo é o quadrimestre seguinte. Divisão **no tempo** (treino antes do teste), "
-        "validação walk-forward, pré-processamento dentro do pipeline, hiperparâmetros fixados antes e teste usado uma única vez. Uma auditoria "
+        "validação walk-forward, pré-processamento dentro do pipeline, hiperparâmetros escolhidos só no treino e teste fora de qualquer escolha automática. Uma auditoria "
         "automática interrompe a execução se algo disso falhar.")
     st.markdown("#### Limites")
     st.markdown("- Base **sintética**: mostra o método, não o desempenho real da rede.\n- Poucos distritos (8): a previsão por distrito é frágil.\n"
@@ -870,7 +828,7 @@ def _distritos_ml(D: dict):
 
 def main():
     st.set_page_config(page_title="Nexus Data · CESAR School", page_icon="🩺", layout="wide")
-    aplica_estilo()
+    estilo.aplica()
     if not autentica():
         return
     saida = _args()
@@ -880,37 +838,29 @@ def main():
     qualidade = saida / "relatorios" / "qualidade_vs_gabarito.csv"
     qualidade_mtime = qualidade.stat().st_mtime if qualidade.exists() else None
     D = carrega(str(saida), qualidade_mtime)
-    with st.sidebar:
-        st.markdown("## Nexus **Data**")
-        st.caption(f"CESAR School · Perfil: **{st.session_state['perfil']}**")
-        st.divider()
-        st.caption("Escolha uma seção para navegar pelo painel.")
-        if st.session_state.get("pagina") not in PAGINAS:
-            st.session_state["pagina"] = PAGINAS[0]
-        for opcao in PAGINAS:
-            if st.button(opcao, key=f"nav_{opcao}", type="primary" if st.session_state["pagina"] == opcao else "secondary",
-                         use_container_width=True):
-                st.session_state["pagina"] = opcao
-                st.rerun()
-        pagina = st.session_state["pagina"]
-        st.divider()
-        man = D["manifesto"]
-        try:
-            quando = pd.Timestamp(man["dt_geracao"]).strftime("%d/%m/%Y - %H:%M")
-        except (ValueError, TypeError):
-            quando = str(man["dt_geracao"])
-        st.markdown(f"**Última atualização**  \n{quando}")
-        st.caption(f"Cenário `{man['nome']}` · escala {man['escala']} · semente {man['semente']}  \n"
-                   "**Dados sintéticos** – não representam pessoas reais.")
-        st.divider()
-        if st.button("Sair", use_container_width=True):
-            st.session_state.pop("usuario", None)
-            st.session_state.pop("perfil", None)
-            st.rerun()
+    if st.session_state.get("pagina") not in PAGINAS:
+        st.session_state["pagina"] = PAGINAS[0]
+    pagina = st.session_state["pagina"]
+    clicada = estilo.barra(PAGINAS, pagina)
+    if clicada == "Sair":
+        st.session_state.pop("usuario", None)
+        st.session_state.pop("perfil", None)
+        st.rerun()
+    if clicada and clicada != pagina:
+        st.session_state["pagina"] = clicada
+        st.rerun()
     {"Visão Geral": visao_geral, "Ad. Preenchimento": preenchimento, "Prevenção IA": prevencao,
      "Preenchimento Virtual": lambda D: extra.preenchimento_virtual(D, saida),
      "Banco de Dados": lambda D: banco.pagina(D, saida, COR_DS),
      "SQL e Inferência": lambda D: extra.sql_inferencia(D, saida, COR_DS)}[pagina](D)
+    man = D["manifesto"]
+    try:
+        quando = pd.Timestamp(man["dt_geracao"]).strftime("%d/%m/%Y - %H:%M")
+    except (ValueError, TypeError):
+        quando = str(man["dt_geracao"])
+    estilo.rodape(f"CESAR School · Perfil: <b>{st.session_state['perfil']}</b> · Última atualização: {quando}<br>"
+                  f"Cenário {man['nome']} · escala {man['escala']} · semente {man['semente']}<br>"
+                  "<b>Dados sintéticos</b> – não representam pessoas reais.")
 
 
 main()

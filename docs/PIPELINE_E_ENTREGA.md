@@ -8,7 +8,7 @@ Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `mai
 3. **Validação e inferência:** `valida` e `valida_referencia` comparam a base com as referências (IC 95%, teste z, tolerância).
 4. **Banco relacional:** DDL de 55 tabelas em `sql/mysql` e `sql/postgresql` (carga via `carregar`).
 5. **Camada analítica:** `analitica` grava tabelas Parquet (indicadores por equipe, monitoramento, painel de ML).
-6. **ML:** `ml` compara 5 modelos (persistência, regressão logística, árvore, KNN, floresta) para alertar baixo preenchimento, sem vazamento.
+6. **ML:** `ml` compara 6 modelos (persistência, regressão logística, árvore, KNN, floresta, AdaBoost), com Grid/Random Search para alertar baixo preenchimento, sem vazamento.
 7. **Consumo:** painel Streamlit (mapa, indicadores, Prevenção IA, Preenchimento Virtual, Banco de Dados, SQL e Inferência).
 
 ## Bancos usados e por quê
@@ -30,7 +30,7 @@ Link do projeto: https://github.com/RedAkasha/nexus-data-aps-recife (branch `mai
 ```
 git clone https://github.com/RedAkasha/nexus-data-aps-recife.git && cd nexus-data-aps-recife
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[painel]"
+pip install -e ".[painel,ml]"
 python -m aps_sintetico gerar --escala 0.1 --saida saida/base
 python -m aps_sintetico analitica --saida saida/base
 python -m aps_sintetico ml --saida saida/base
