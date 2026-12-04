@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-aps}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aps}
       POSTGRES_DB: ${POSTGRES_DB:-aps_recife}
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORTA:-5433}:5432"]   # 5433 evita conflito com PostgreSQL já instalado
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aps} -d ${POSTGRES_DB:-aps_recife}"]
@@ -16,7 +16,9 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:RELEASE.2024-06-13T22-53-53Z
+    # minio/minio saiu do Docker Hub; imagem mantida pela Chainguard, fixada pelo digest
+    image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
+    user: "0:0"   # o volume pertence ao root
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
@@ -24,30 +26,65 @@ services:
     ports: ["9000:9000", "9001:9001"]
     volumes: [miniodata:/data]
 
+  # cria o bucket "mlflow" com o boto3 da própria imagem do MLflow (dispensa a imagem minio/mc)
   minio-init:
-    image: minio/mc:RELEASE.2024-06-12T14-34-03Z
+    build: ./docker/mlflow
     depends_on: [minio]
-    entrypoint: >
-      /bin/sh -c "sleep 5; mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-minio} $${MINIO_ROOT_PASSWORD:-minio12345};
-      mc mb -p local/mlflow; exit 0"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio12345}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio12345}
+      AWS_DEFAULT_REGION: us-east-1
+    command:
+      - python
+      - -c
+      - |
+        import sys, time, boto3
+        s3 = boto3.client("s3", endpoint_url="http://minio:9000")
+        for _ in range(30):
+            try:
+                if "mlflow" not in [b["Name"] for b in s3.list_buckets()["Buckets"]]:
+                    s3.create_bucket(Bucket="mlflow")
+                sys.exit(0)
+            except Exception as e:
+                print("aguardando o MinIO:", e, flush=True)
+                time.sleep(2)
+        sys.exit(1)
 
   mlflow:
     build: ./docker/mlflow
     depends_on:
       postgres: { condition: service_healthy }
-      minio: { condition: service_started }
+      minio-init: { condition: service_completed_successfully }
     environment:
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio12345}
     command: >
       mlflow server --host 0.0.0.0 --port 5000
-      --backend-store-uri postgresql://${POSTGRES_USER:-aps}:${POSTGRES_PASSWORD:-aps}@postgres:5432/${POSTGRES_DB:-aps_recife}
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-aps}:${POSTGRES_PASSWORD:-aps}@postgres:5432/${POSTGRES_DB:-aps_recife}
       --artifacts-destination s3://mlflow --serve-artifacts
+      --allowed-hosts localhost:5000,127.0.0.1:5000,mlflow:5000
     ports: ["5000:5000"]
+
+  # uma execução do fluxo completo: docker compose --profile pipeline run --rm pipeline
+  pipeline:
+    build: .
+    profiles: [pipeline]
+    depends_on:
+      postgres: { condition: service_healthy }
+      mlflow: { condition: service_started }
+    environment:
+      APS_DSN: postgresql://${POSTGRES_USER:-aps}:${POSTGRES_PASSWORD:-aps}@postgres:5432/${POSTGRES_DB:-aps_recife}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes: ["./saida:/app/saida"]
+    command: ["python", "-m", "aps_sintetico", "tudo"]
+
+  app:
+    build: .
+    ports: ["8501:8501"]
+    volumes:
+      - ./saida:/app/saida
+      - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
 
 volumes:
   pgdata:

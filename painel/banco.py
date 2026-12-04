@@ -14,6 +14,11 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+try:
+    import estilo                 # painel aberto pelo Streamlit
+except ModuleNotFoundError:
+    from painel import estilo     # importado como painel.<módulo> (testes)
+
 import extra
 
 
@@ -26,7 +31,7 @@ def abre(saida: Path, D: dict) -> sqlite3.Connection:
 
 
 def pagina(D: dict, saida: Path, cores: dict):
-    st.markdown("# Banco de Dados")
+    estilo.cabecalho("Banco de Dados", "Estatísticas, cadastros, gatilhos e visões do banco do projeto.")
     st.caption("Tudo nesta página é lido do banco relacional (SQLite) por SQL: indicadores, gráficos, CRUD, gatilhos e views.")
     con = abre(saida, D)
     t1, t2, t3, t4 = st.tabs(["Estatística", "CRUD (4 tabelas)", "Gatilhos e procedimentos", "Views"])

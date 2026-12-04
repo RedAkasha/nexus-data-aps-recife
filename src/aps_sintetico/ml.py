@@ -18,8 +18,10 @@ COMO EVITAMOS VAZAMENTO DE DADOS (data leakage) – leia antes de mudar qualquer
  4. PRÉ-PROCESSAMENTO DENTRO DO PIPELINE. Mediana de imputação, padronização e one-hot são
     ajustadas só no treino de cada dobra (sklearn Pipeline), nunca no conjunto inteiro.
  5. O TESTE É USADO UMA ÚNICA VEZ, depois de modelo, hiperparâmetros e limiar estarem fixos.
-    Hiperparâmetros são declarados a priori (sem busca), para não "otimizar no teste" por
-    acidente. O limiar de decisão sai das previsões fora-da-amostra do walk-forward.
+    Hiperparâmetros saem de Grid/Random Search feito SÓ no treino, com as mesmas dobras temporais.
+    Limiar: na persistência é o corte do próprio alerta (Sim < 15%); nos modelos treinados é o que
+    maximiza o F1 nas previsões fora-da-amostra do walk-forward.
+    Só entram alvos medidos em quadrimestres completos (4 competências).
  6. SEM COLUNAS-ALVO NAS VARIÁVEIS e sem identificadores (ine) como variável; há checagens
     automáticas (auditoria) que ABORTAM a execução se o treino não for anterior ao teste, se uma
     coluna alvo entrar nas variáveis ou se um modelo com rótulos embaralhados "acertar" demais.
@@ -30,7 +32,7 @@ COMO EVITAMOS VAZAMENTO DE DADOS (data leakage) – leia antes de mudar qualquer
 
 MODELOS (o essencial, do mais simples ao mais complexo): persistência (regra "quem está baixo
 continua baixo", é o piso a vencer), regressão logística, árvore de decisão, KNN e floresta
-aleatória. ESCOLHA DO DEFINITIVO: maior área sob a curva precisão–revocação (AP) média no
+aleatória e AdaBoost. ESCOLHA DO DEFINITIVO: maior área sob a curva precisão–revocação (AP) média no
 walk-forward; entre os que ficam a 1 erro-padrão do melhor, o mais explicável (regra de 1 EP).
 Tudo é registrado no MLflow, se instalado.
 """
@@ -45,7 +47,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import AdaBoostClassifier, RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
@@ -57,6 +59,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -65,27 +68,28 @@ from sklearn.tree import DecisionTreeClassifier
 log = logging.getLogger("aps_sintetico")
 
 LIMIAR_ALERTA = 0.15          # "Sim" abaixo disso = baixo preenchimento (mesmo limiar do painel)
-REVOCACAO_ALVO = 0.80         # queremos achar ao menos 80% das equipes que vão ficar baixas
 NUM = ["prop_sim_os", "prop_nao_os", "prop_ni_os", "prop_sim_ig", "prop_sim_os_lag1", "prop_sim_os_lag2",
        "prop_criancas", "prop_60_mais", "dist_raca_cor_censo", "atraso_medio_digitacao", "n_acoes_ate_periodo",
        "log_n", "media_movel_3"]
 CAT = ["id_ds", "tipo_equipe"]
 ALVO_NUM = "alvo_prop_sim_os"
 ALVO = "alerta_proximo"
-EXPLICAVEL = {"persistencia": 0, "logistica": 1, "arvore": 2, "knn": 3, "floresta": 4}   # 0 = mais simples
+EXPLICAVEL = {"persistencia": 0, "logistica": 1, "arvore": 2, "knn": 3, "floresta": 4,
+              "adaboost": 5}   # 0 = mais simples
 NOMES = {"persistencia": "Persistência (regra)", "logistica": "Regressão logística",
-         "arvore": "Árvore de decisão", "knn": "KNN", "floresta": "Floresta aleatória"}
+         "arvore": "Árvore de decisão", "knn": "KNN", "floresta": "Floresta aleatória", "adaboost": "AdaBoost"}
 
 
 def modelos(semente: int) -> dict:
-    """Hiperparâmetros fixos a priori (sem busca): nada é ajustado olhando o teste."""
+    """Pontos de partida; `busca` ajusta os hiperparâmetros só no treino."""
     return {
         "logistica": LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000),
         "arvore": DecisionTreeClassifier(max_depth=4, min_samples_leaf=30, class_weight="balanced",
                                          random_state=semente),
         "knn": KNeighborsClassifier(n_neighbors=25, weights="distance"),
         "floresta": RandomForestClassifier(n_estimators=300, min_samples_leaf=10, class_weight="balanced",
-                                           n_jobs=-1, random_state=semente),
+                                           n_jobs=1, random_state=semente),
+        "adaboost": AdaBoostClassifier(random_state=semente),
     }
 
 
@@ -98,6 +102,53 @@ def prepara(pm: pd.DataFrame) -> pd.DataFrame:
     d = d[d["n_dado_real"] >= 20].copy()                       # equipes com base mínima
     d[ALVO] = np.where(d[ALVO_NUM].notna(), (d[ALVO_NUM] < LIMIAR_ALERTA).astype(float), np.nan)
     return d
+
+
+def periodos_completos(saida: Path) -> set:
+    """Quadrimestres com as 4 competências; o último pode estar em curso e não serve de alvo."""
+    dim = pd.read_parquet(Path(saida) / "analitica" / "dim_competencia.parquet")
+    n = dim.groupby("quadrimestre")["competencia"].nunique()
+    return set(n[n == 4].index)
+
+
+def _seguinte(per: int) -> int:
+    a, q = divmod(int(per), 10)
+    return a * 10 + q + 1 if q < 3 else (a + 1) * 10 + 1
+
+
+# espaço de busca: grade pequena para os modelos leves; sorteio (Random Search) para a floresta
+GRADES = {
+    "logistica": {"modelo__C": [0.01, 0.1, 1.0, 10.0]},
+    "arvore": {"modelo__max_depth": [3, 4, 6, 8], "modelo__min_samples_leaf": [10, 30, 60]},
+    "knn": {"modelo__n_neighbors": [5, 15, 25, 45], "modelo__weights": ["uniform", "distance"]},
+    "floresta": {"modelo__n_estimators": [100, 200, 300], "modelo__min_samples_leaf": [2, 5, 10, 20],
+                 "modelo__max_depth": [4, 8, None], "modelo__max_features": ["sqrt", 0.5]},
+    "adaboost": {"modelo__n_estimators": [50, 100, 200], "modelo__learning_rate": [0.1, 0.5, 1.0]},
+}
+
+
+def dobras(d: pd.DataFrame, periodos: list, min_periodos: int = 4) -> list:
+    """Dobras temporais (janela expansível) como índices posicionais, para GridSearchCV."""
+    per = d["periodo"].values
+    return [(np.where(np.isin(per, periodos[:i]))[0], np.where(per == periodos[i])[0])
+            for i in range(min_periodos, len(periodos))]
+
+
+def busca(treino: pd.DataFrame, periodos: list, semente: int) -> tuple[dict, dict]:
+    """Grid/Random Search só no treino. Devolve (estimadores ajustados, resumo da busca)."""
+    cv, ests, info = dobras(treino, periodos), {}, {}
+    for nome, est in modelos(semente).items():
+        kw = dict(scoring="average_precision", cv=cv, n_jobs=-1, refit=False)
+        if nome == "floresta":
+            b = RandomizedSearchCV(pipeline(est), GRADES[nome], n_iter=15, random_state=semente, **kw)
+        else:
+            b = GridSearchCV(pipeline(est), GRADES[nome], **kw)
+        b.fit(treino[NUM + CAT], treino[ALVO].values)
+        melhor = {k.replace("modelo__", ""): v for k, v in b.best_params_.items()}
+        ests[nome] = clone(est).set_params(**melhor)
+        info[nome] = {"tipo": "random" if nome == "floresta" else "grid", "melhores": melhor,
+                      "combinacoes": len(b.cv_results_["params"]), "ap_cv": float(b.best_score_)}
+    return ests, info
 
 
 def pipeline(est) -> Pipeline:
@@ -131,7 +182,7 @@ def auditoria(treino, teste, periodos_treino, periodos_teste, semente) -> dict:
     return {"treino_anterior_ao_teste": bool(ok_tempo), "ultimo_periodo_treino": int(max(periodos_treino)),
             "primeiro_periodo_teste": int(min(periodos_teste)), "colunas_proibidas_nas_variaveis": proibidas,
             "ap_com_rotulos_embaralhados": round(float(ap_emb), 3), "prevalencia_teste": round(prev, 3),
-            "preprocessamento_dentro_do_pipeline": True, "teste_usado_uma_vez": True}
+            "preprocessamento_dentro_do_pipeline": True, "teste_usado_na_escolha": False}
 
 
 def walk_forward(d: pd.DataFrame, periodos: list, nome: str, est, min_periodos: int = 4):
@@ -150,11 +201,15 @@ def walk_forward(d: pd.DataFrame, periodos: list, nome: str, est, min_periodos: 
     return (pd.concat(saidas) if saidas else pd.DataFrame(columns=["y", "s"])), aps
 
 
-def limiar_por_revocacao(y, s, alvo: float = REVOCACAO_ALVO) -> float:
-    """Maior limiar que ainda alcança a revocação desejada (mais precisão possível)."""
-    _, r, t = precision_recall_curve(y, s)
-    ok = np.where(r[:-1] >= alvo)[0]
-    return float(t[ok[-1]]) if len(ok) else float(np.min(s))
+# score da persistência = 1 - Sim; "Sim < 15%" equivale a score > 0,85 (estrito)
+LIMIAR_PERSISTENCIA = float(np.nextafter(1.0 - LIMIAR_ALERTA, 1.0))
+
+
+def limiar_por_f1(y, s) -> float:
+    """Limiar de maior F1 nas previsões fora-da-amostra do walk-forward."""
+    p, r, t = precision_recall_curve(y, s)
+    f1 = 2 * p[:-1] * r[:-1] / np.maximum(p[:-1] + r[:-1], 1e-12)
+    return float(t[int(np.argmax(f1))])
 
 
 def metricas(y, s, limiar) -> dict:
@@ -199,6 +254,9 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
     saida = Path(saida)
     pm = pd.read_parquet(saida / "analitica" / "fato_painel_ml.parquet")
     d_all = prepara(pm)
+    completos = periodos_completos(saida)
+    d_all = d_all[d_all["periodo"].isin(completos)].copy()     # descarta quadrimestre em curso
+    d_all.loc[~d_all["periodo"].map(_seguinte).isin(completos), ALVO] = np.nan   # alvo só em período completo
     d = d_all[d_all[ALVO].notna()]                             # só linhas com desfecho observado
     periodos = sorted(d["periodo"].unique())
     p_teste, p_treino = periodos[-n_teste:], periodos[:-n_teste]
@@ -208,7 +266,8 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
     mlf = _mlflow(usar_mlflow)
     if mlf:
         mlf.set_experiment("aps_recife_alerta_baixo_preenchimento")
-    ests = {"persistencia": None, **modelos(semente)}
+    ajustados, info_busca = busca(treino, p_treino, semente)
+    ests = {"persistencia": None, **ajustados}
     cv, oof = {}, {}
     for nome, est in ests.items():
         pr, aps = walk_forward(treino, p_treino, nome, est)
@@ -226,7 +285,7 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
     resultados, s_teste = [], {}
     Xt = teste[NUM + CAT]
     for nome, est in ests.items():
-        lim = limiar_por_revocacao(oof[nome]["y"].values, oof[nome]["s"].values)
+        lim = LIMIAR_PERSISTENCIA if nome == "persistencia" else limiar_por_f1(oof[nome]["y"].values, oof[nome]["s"].values)
         if nome == "persistencia":
             s = _score_persistencia(teste)
         else:
@@ -245,20 +304,26 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
         if mlf:
             with mlf.start_run(run_name=nome):
                 mlf.log_params({"modelo": nome, "n_treino": len(treino), "n_teste": len(teste),
-                                "periodos_teste": ",".join(map(str, p_teste)), "limiar_alerta": LIMIAR_ALERTA})
+                                "periodos_teste": ",".join(map(str, p_teste)), "limiar_alerta": LIMIAR_ALERTA, "semente": semente,
+                                "busca": info_busca.get(nome, {}).get("tipo", "nenhuma"),
+                                **info_busca.get(nome, {}).get("melhores", {})})
                 mlf.log_metrics({k: v for k, v in r.items() if isinstance(v, float) and np.isfinite(v)})
+                if nome != "persistencia":
+                    import mlflow.sklearn
+                    mlflow.sklearn.log_model(m, name="modelo", input_example=Xt.head(3).astype({c: float for c in NUM}),
+                                             serialization_format="cloudpickle")
     res = pd.DataFrame(resultados)
     ic = bootstrap_equipes(teste.reset_index(drop=True), s_teste[escolhido], s_teste["persistencia"], semente=semente)
     if escolhido == "persistencia":
         ic["dif_vs_persistencia_ic95"] = None
     # ---- importância (permutação no teste) do definitivo ----
-    imp = pd.DataFrame()
-    if escolhido != "persistencia":
-        mf = clone(pipeline(ests[escolhido])).fit(treino[NUM + CAT], treino[ALVO].values)
-        pi = permutation_importance(mf, Xt, teste[ALVO].values, scoring="average_precision", n_repeats=10,
-                                    random_state=semente)
-        imp = pd.DataFrame({"variavel": NUM + CAT, "queda_ap": pi.importances_mean, "dp": pi.importances_std}) \
-            .sort_values("queda_ap", ascending=False)
+    # se a persistência vence, explica o melhor modelo treinado (maior AP no walk-forward)
+    explicado = escolhido if escolhido != "persistencia" else max(ajustados, key=lambda k: cv[k][0])
+    mf = clone(pipeline(ests[explicado])).fit(treino[NUM + CAT], treino[ALVO].values)
+    pi = permutation_importance(mf, Xt, teste[ALVO].values, scoring="average_precision", n_repeats=10,
+                                random_state=semente)
+    imp = pd.DataFrame({"variavel": NUM + CAT, "queda_ap": pi.importances_mean, "dp": pi.importances_std}) \
+        .sort_values("queda_ap", ascending=False)
     # ---- modelo final: refit com TODO o histórico rotulado; prevê o próximo quadrimestre ----
     lim_final = res.loc[res["modelo"] == escolhido, "limiar"].iloc[0]
     ultimo = d_all["periodo"].max()
@@ -287,7 +352,7 @@ def treina(saida: Path, n_teste: int = 2, semente: int = 20261022, usar_mlflow: 
               "periodos_treino": list(map(int, p_treino)), "periodos_teste": list(map(int, p_teste)),
               "periodo_previsto_a_partir_de": int(ultimo), "n_treino": len(treino), "n_teste": len(teste),
               "prevalencia_teste": float(teste[ALVO].mean()), "limiar_decisao": float(lim_final),
-              "elegiveis_1ep": elegiveis, "vence_persistencia_no_cv": bool(vence_persist),
+              "elegiveis_1ep": elegiveis, "modelo_explicado": explicado, "busca": info_busca, "vence_persistencia_no_cv": bool(vence_persist),
               "bootstrap_por_equipe": ic, "auditoria_vazamento": aud}
     (destino / "resumo.json").write_text(json.dumps(resumo, indent=2, ensure_ascii=False), encoding="utf-8")
     _relatorio(destino, res, imp, resumo)
@@ -317,7 +382,7 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
          f"{f(r['prevalencia_teste'])}.", "",
          f"**Modelo definitivo: {r['nome_escolhido']}.** Treino {r['periodos_treino'][0]}–{r['periodos_treino'][-1]} "
          f"({r['n_treino']} linhas), teste {r['periodos_teste']} ({r['n_teste']} linhas).", "",
-         "## 1. Comparação (teste, usado uma vez; limiar fixado no walk-forward p/ revocação ≥ 80%)", "",
+         "## 1. Comparação (persistência alerta se Sim < 15%; demais, limiar de maior F1 no walk-forward)", "",
          "| Modelo | AP walk-forward (± EP) | AP teste | AUC | Precisão | Revocação | F1 | Precisão@10% |",
          "|---|---|---|---|---|---|---|---|"]
     for _, x in res.iterrows():
@@ -326,8 +391,8 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
                  f"{f(x['ap'])} | {f(x['auc'])} | {f(x['precisao'])} | {f(x['revocacao'])} | {f(x['f1'])} | "
                  f"{f(x['precisao_k'])} |")
     escolhido_teste = res[res["escolhido"]].iloc[0]
-    L += ["", f"Recall no teste: {f(escolhido_teste['revocacao'])}; a meta de {REVOCACAO_ALVO:.0%} "
-          "foi usada apenas para definir o limiar no walk-forward e não é garantida no futuro.",
+    L += ["", f"Recall no teste: {f(escolhido_teste['revocacao'])}. O limiar da "
+          "persistência é a própria definição do alerta (15%) e não foi ajustado.",
           "Os escores servem para ordenar risco; não foram calibrados como probabilidades."]
     b = r["bootstrap_por_equipe"]
     L += ["", "**Onde a persistência não enxerga** (equipes hoje fora de alerta; novos alertas no teste: "
@@ -345,15 +410,15 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
           f"- **Critério definido antes do teste:** maior AP médio no walk-forward; entre os que ficam a 1 erro-padrão "
           f"do melhor ({', '.join(NOMES[k] for k in r['elegiveis_1ep'])}), o mais explicável. Venceu a persistência "
           f"no walk-forward: {'sim' if r['vence_persistencia_no_cv'] else 'não'}.",
-          "- **Persistência é um rival muito forte:** ~95% das equipes mantêm o estado (baixo/não baixo) de um "
+          "- **Persistência é um rival muito forte:** cerca de 98% das equipes mantêm (base de 10%) o estado (baixo/não baixo) de um "
           "quadrimestre para o outro, então \"quem está baixo hoje\" já acerta quase tudo. Por isso o modelo definitivo "
           "é avaliado também onde a regra é cega: nas equipes que HOJE estão fora de alerta (tabela abaixo). "
           "A linha de base também participa da escolha; o modelo só é preferido se melhorar a validação de forma "
           "consistente.",
           "- **Métrica principal = AP** (área sob precisão–revocação): só ~1 em cada 5 equipes entra em alerta, e a "
           "acurácia seria enganosa com classe rara.",
-          "- **Limiar:** definido no walk-forward para buscar a revocação desejada; a tabela mostra o desempenho "
-          "real no teste, que pode ficar abaixo da meta.",
+          "- **Limiar:** corte natural de 15% na persistência; maior F1 no walk-forward nos modelos treinados.",
+          "- **Período completo:** o quadrimestre em curso não é usado como alvo nem como ponto de partida da previsão.",
           "- **Explicabilidade:** a equipe de saúde precisa entender por que foi sinalizada; a regra de 1 EP "
           "favorece a alternativa mais simples, incluindo linhas de base.", "",
           "## 3. Como evitamos vazamento", "",
@@ -361,12 +426,14 @@ def _relatorio(destino: Path, res: pd.DataFrame, imp: pd.DataFrame, r: dict) -> 
           f"(treino anterior ao teste: {'sim' if a['treino_anterior_ao_teste'] else 'NÃO'}).",
           "- Variáveis só usam dados até o fim do quadrimestre t; o rótulo é do t+1.",
           "- Walk-forward (janela expansível) para escolher modelo e limiar; pré-processamento dentro do Pipeline.",
-          "- Hiperparâmetros fixos a priori; teste usado uma única vez.",
+          "- Hiperparâmetros por Grid/Random Search só no treino, com dobras temporais. O AP do walk-forward dos modelos "
+          "ajustados é levemente otimista, porque as mesmas dobras escolhem os hiperparâmetros.",
+          "- O teste não entra em nenhuma escolha automática, mas já havia sido consultado em versões anteriores do projeto.",
           f"- Teste de sanidade: com rótulos embaralhados o AP foi {f(a['ap_com_rotulos_embaralhados'])} "
           f"(≈ prevalência {f(a['prevalencia_teste'])}).",
           "- Bootstrap agrupado por equipe (linhas da mesma equipe não são independentes).", ""]
     if len(imp):
-        L += ["## 4. Variáveis mais importantes (permutação no teste)", "", "| Variável | Queda no AP |", "|---|---|"]
+        L += ["## 4. Variáveis mais importantes: " + NOMES[r["modelo_explicado"]] + " (permutação no teste)", "", "| Variável | Queda no AP |", "|---|---|"]
         L += [f"| {x.variavel} | {f(x.queda_ap)} |" for x in imp.head(8).itertuples()]
         L.append("")
     L += [f"## {5 if len(imp) else 4}. Limites", "",

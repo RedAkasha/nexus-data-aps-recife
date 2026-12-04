@@ -22,7 +22,7 @@ As senhas de demonstração são fracas. Troque-as por senhas únicas antes de d
 
 ## Navegação e controles comuns
 
-- **Navegação lateral:** escolha uma página pelo menu à esquerda.
+- **Navegação superior:** escolha uma página nas guias da barra preta no topo.
 - **Seletores e filtros:** clique no campo para escolher outra opção. Os filtros de Distrito Sanitário e Unidade afetam as páginas que os exibem.
 - **Abas:** cada aba organiza uma visão diferente dentro da mesma página.
 - **Gráficos:** passe o cursor sobre barras, linhas ou áreas do mapa para ver valores detalhados. Clique na legenda quando ela estiver disponível para destacar séries.
@@ -34,7 +34,7 @@ As senhas de demonstração são fracas. Troque-as por senhas únicas antes de d
 
 | Componente | Para que serve | Como usar |
 |---|---|---|
-| Botões laterais (`st.button`) | Navegar entre as páginas | Clique na barra da página desejada; a página ativa fica destacada |
+| Guias da barra superior (`st.button`) | Navegar entre as páginas | Clique no nome da página; a página ativa fica em negrito |
 | Cartões (`st.metric` e cartões de resumo) | Resumir valores e mudanças recentes | Leia o valor principal e a observação logo abaixo |
 | Lista de opções (`st.selectbox`) | Escolher um distrito, unidade, indicador ou período | Abra a lista e selecione uma opção |
 | Seleção múltipla (`st.multiselect`) | Aplicar mais de um distrito ao mesmo tempo | Marque todas as opções desejadas |

@@ -1,10 +1,14 @@
 [theme]
 base = "light"
-primaryColor = "#2563a6"
-backgroundColor = "#f5f7fb"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#172b4d"
-font = "sans serif"
+primaryColor = "#0b62ad"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eef3f9"
+textColor = "#1c1c1c"
+borderColor = "#c9d5e3"
+baseRadius = "6px"
+baseFontSize = 17
+font = "Spectral:https://fonts.googleapis.com/css2?family=Spectral:wght@400;600;700&display=swap, Georgia, serif"
+headingFont = "Spectral, Georgia, serif"
 
 [client]
 toolbarMode = "minimal"
