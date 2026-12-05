@@ -27,6 +27,10 @@ CSS = """
 [data-testid="stHeader"] button, [data-testid="stHeader"] [data-testid="stStatusWidget"] { pointer-events: auto; }
 [data-testid="stHeader"] button, [data-testid="stHeader"] svg,
 [data-testid="stHeader"] [data-testid="stStatusWidget"] { color: var(--claro); }
+/* Streamlit Cloud injeta uma barra (Fork/GitHub) de largura total no cabeçalho, acima do menu:
+   ela capturava os cliques nas guias. Deixa a barra transparente aos cliques e esconde os botões dela. */
+[data-testid="stToolbar"], [data-testid="stToolbar"] * { pointer-events: none !important; }
+[data-testid="stToolbarActions"] { display: none !important; }
 
 /* barra superior preta, fixa, com as guias */
 .st-key-nexus_nav {
