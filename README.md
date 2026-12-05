@@ -14,7 +14,7 @@
 <p align="center">
   <b>Machine Learning I e Projeto 3 – Dados · CESAR School · 2026.2 · Equipe 2 – Nexus Data</b><br>
   Parceiro: Secretaria de Saúde do Recife (SESAU) – Secretaria Executiva de Atenção Básica<br>
-  <a href="https://sites.google.com/cesar.school/equipe-2/in%C3%ADcio">Site do projeto (Google Sites)</a> · <a href="https://github.com/RedAkasha/nexus-data-aps-recife">Repositório</a>
+  <a href="https://sites.google.com/cesar.school/equipe-2/in%C3%ADcio">Site do projeto (Google Sites)</a> · <a href="https://github.com/RedAkasha/nexus-data-aps-recife">Repositório</a> · <a href="https://drive.google.com/drive/folders/1pu6IyVOB9r4-AJSTOBTvU0OlDs8Ky7VF?usp=sharing">Google Drive</a>
 </p>
 
 <img width="1611" height="967" alt="Captura de tela 2026-11-29 231750" src="https://github.com/user-attachments/assets/563aa395-9f4e-46ec-8392-84248d99270e" />
