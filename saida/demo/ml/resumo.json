@@ -1,0 +1,96 @@
+{
+  "escolhido": "persistencia",
+  "nome_escolhido": "Persistência (regra)",
+  "limiar_alerta": 0.15,
+  "periodos_treino": [
+    20231,
+    20232,
+    20233,
+    20241,
+    20242,
+    20243,
+    20251,
+    20252
+  ],
+  "periodos_teste": [
+    20253,
+    20261
+  ],
+  "periodo_previsto_a_partir_de": 20262,
+  "n_treino": 3162,
+  "n_teste": 861,
+  "prevalencia_teste": 0.1916376306620209,
+  "limiar_decisao": 0.8500000000000001,
+  "elegiveis_1ep": [
+    "persistencia",
+    "floresta",
+    "adaboost"
+  ],
+  "modelo_explicado": "adaboost",
+  "busca": {
+    "logistica": {
+      "tipo": "grid",
+      "melhores": {
+        "C": 0.1
+      },
+      "combinacoes": 4,
+      "ap_cv": 0.9871848558587895
+    },
+    "arvore": {
+      "tipo": "grid",
+      "melhores": {
+        "max_depth": 4,
+        "min_samples_leaf": 30
+      },
+      "combinacoes": 12,
+      "ap_cv": 0.9763065802256978
+    },
+    "knn": {
+      "tipo": "grid",
+      "melhores": {
+        "n_neighbors": 15,
+        "weights": "distance"
+      },
+      "combinacoes": 8,
+      "ap_cv": 0.9698974609926377
+    },
+    "floresta": {
+      "tipo": "random",
+      "melhores": {
+        "n_estimators": 200,
+        "min_samples_leaf": 20,
+        "max_features": 0.5,
+        "max_depth": 8
+      },
+      "combinacoes": 15,
+      "ap_cv": 0.9904487913337542
+    },
+    "adaboost": {
+      "tipo": "grid",
+      "melhores": {
+        "learning_rate": 0.1,
+        "n_estimators": 200
+      },
+      "combinacoes": 9,
+      "ap_cv": 0.9905671144671869
+    }
+  },
+  "vence_persistencia_no_cv": false,
+  "bootstrap_por_equipe": {
+    "ap_ic95": [
+      0.9826494766506052,
+      0.9966994001003823
+    ],
+    "dif_vs_persistencia_ic95": null
+  },
+  "auditoria_vazamento": {
+    "treino_anterior_ao_teste": true,
+    "ultimo_periodo_treino": 20252,
+    "primeiro_periodo_teste": 20253,
+    "colunas_proibidas_nas_variaveis": [],
+    "ap_com_rotulos_embaralhados": 0.235,
+    "prevalencia_teste": 0.192,
+    "preprocessamento_dentro_do_pipeline": true,
+    "teste_usado_na_escolha": false
+  }
+}

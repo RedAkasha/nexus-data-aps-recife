@@ -1,0 +1,165 @@
+nome: base
+versao_gerador: 1.0.0
+semente: 20261022
+escala: 0.1
+distritos:
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+id_carga: 1
+periodo:
+  inicio: '2023-01-01'
+  data_corte: '2026-09-30'
+  dt_geracao: '2026-10-01 00:00:00'
+  inicio_legado: '2015-01-01'
+  referencia_censo: '2022-08-01'
+regra:
+  idade_min_elegivel: 11
+  recusa_conta_ativo: true
+  meses_desatualizado: 24
+populacao:
+  razao_natalidade: 1.7067
+  homofilia_racial: 0.7
+  nao_residencial: 0.05
+  rho_escolaridade_renda: 0.5
+  pessoas_por_setor: 800
+cobertura:
+  municipal: 0.8
+  teto_equipe: 0.97
+  dp_meta_equipe: 0.15
+  beta_renda_pc: -0.25
+  beta_negro: 0.2
+  omissao_morador: 0.02
+  prop_legado: 0.85
+  rampa_meses: 6
+  pessoas_por_acs: 750
+  max_microareas: 12
+  ecr_pessoas: 300
+  eapp_pessoas: 500
+atributos:
+  lgb_pe: 0.01
+  gradiente_os:
+    18-29: 0.048
+    30-39: 0.019
+    40-59: 0.01
+    60+: 0.002
+  os_media_brasil: 0.018
+  os_adolescente_fator: 0.5
+  dist_lgb:
+    homossexual: 0.6
+    bissexual: 0.35
+    outra: 0.05
+  dist_outra_os:
+    198: 0.4
+    199: 0.4
+    155: 0.2
+  trans: 0.0069
+  nao_binario: 0.0119
+  dist_trans:
+    150: 0.5
+    149: 0.35
+    156: 0.15
+  gradiente_ig:
+    11-29: 1.8
+    30-49: 1.0
+    50+: 0.4
+  nome_social_trans_nb: 0.5
+  rho_tipos_deficiencia: null
+  outra_deficiencia: 0.03
+  recusa_cadastro: 0.005
+registro:
+  usf_sim_beta:
+  - 2.9
+  - 10.7
+  usf_ni_beta:
+  - 2.0
+  - 50.0
+  metas_usf_csv: null
+  sigma_equipe: 1.0
+  rho_ra: 0.5
+  sigma_pessoa: 0.8
+  pi_nao_sem_pergunta: 0.0
+  lambda_lgb: 0.0
+  inclinacao_idade: -0.015
+  linha3_adultos:
+    sim: 0.378043
+    nao: 0.584303
+    ni: 0.037653
+  linha3_criancas:
+    sim: 0.099823
+    nao: 0.872792
+    ni: 0.027385
+  ig_desloca_aceita: 0.0
+  ig_perguntado_junto: 0.95
+  sens_deficiencia: 0.7
+  fp_deficiencia: 0.002
+  deficiencia_nao_perguntada: 0.02
+  regime_hetero: 0.3
+dinamica:
+  meses_entre_atualizacoes: 18
+  dp_ritmo_equipe: 0.3
+  mobilidade_anual: 0.075
+  prob_registro_mudanca: 0.6
+  prob_registro_obito: 0.7
+  atraso_saida_meses: 2.0
+  tendencia_sd: 0.15
+  ar_phi: 0.7
+  ar_sd: 0.08
+  atraso_cadastro_rn_meses: 1.5
+oficinas:
+  fracao_equipes: 0.3
+  inicio: '2024-03-01'
+  fim: '2026-06-30'
+  alocacao: aleatoria
+  efeito_logito: 0.2
+  meia_vida_meses: null
+  fracao_material: 0.2
+  efeito_material: 0.5
+atendimentos:
+  taxas_anuais:
+    '0': 8.0
+    1-4: 3.0
+    5-9: 1.5
+    10-19: 1.0
+    20-39:
+      M: 0.8
+      F: 2.2
+    40-59:
+      M: 1.6
+      F: 2.5
+    60-79: 3.5
+    80+: 3.0
+  forma_gama: 0.5
+  dp_oferta_equipe: 0.2
+  rr_lgb_trans: 1.0
+  rr_pcd: 1.0
+  sazonalidade:
+    1: 0.9
+    2: 0.95
+    7: 0.95
+    12: 0.85
+  problemas_extra_media: 0.3
+  prob_cid: 0.6
+  atraso_digitacao_dias: 3.0
+  equipes_atrasadas: 0.05
+  max_por_ficha: 99
+defeitos:
+  duplicidade: 0.02
+  raca_errada_hetero: 0.25
+  equipes_amarela: 0.03
+  raca_amarela_prob: 0.3
+  raca_divergente: 0.03
+  raca_vazia_legado: 0.15
+  ano_legado: 2017
+  erro_nome: 0.01
+  erro_endereco: 0.01
+  data_implausivel: 0.003
+  data_1900: 0.0002
+  escolaridade_incompativel: 0.005
+  deficiencia_sem_registro: 0.01
+  atraso_limite_dias: 30

@@ -1,0 +1,40 @@
+{
+  "equipes": {
+    "n_equipes": 432,
+    "alfa_beta": [
+      1.379266718943631,
+      2.2905890844609242
+    ],
+    "cobertura_wilson": 0.9467592592592593,
+    "rmse_bruta": 0.029435971170936256,
+    "rmse_eb": 0.029748400981985234,
+    "spearman_bruta": 0.9915359995660857,
+    "spearman_eb": 0.991757557544445,
+    "precisao_k_bruta": 0.8604651162790697,
+    "precisao_k_eb": 0.8604651162790697,
+    "k": 43
+  },
+  "mnar": {
+    "lgb_estimada_entre_respondentes": 0.010412169540594764,
+    "lgb_real_elegiveis": 0.010331911451763551,
+    "vies_lgb_pp": 0.008025808883121294,
+    "razao_lgb": 1.007767980707724,
+    "lgb_pos_estratificada_idade": 0.009807808807018275,
+    "vies_pos_estratificado_pp": -0.05241026447452765,
+    "trans_nb_estimada": 0.022059804209234708,
+    "trans_nb_real": 0.02239704197278846,
+    "lambda_cenario": 0.0,
+    "n_respondentes": 39377,
+    "ep_lgb_respondentes_pp": 0.05115363209742477,
+    "ep_pos_estratificada_pp": 0.048226771919846645
+  },
+  "oficina": {
+    "alocacao": "aleatoria",
+    "efeito_logito_verdadeiro": 0.2,
+    "n_tratadas": 125,
+    "diferenca_ingenua_pp": 3.008607697594501,
+    "did_observado_pp": 3.1667233033448676,
+    "ep_did_observado_pp": 1.1813432161260429,
+    "did_verdade_instantanea_pp": 2.907810512326185
+  }
+}

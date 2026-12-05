@@ -1,0 +1,24 @@
+{
+  "escolhido": "persistencia",
+  "nome": "Persist\u00eancia",
+  "periodos_treino": [
+    20231,
+    20232,
+    20233,
+    20241,
+    20242,
+    20243,
+    20251,
+    20252
+  ],
+  "periodos_teste": [
+    20253,
+    20261
+  ],
+  "n_treino": 64,
+  "n_teste": 16,
+  "elegiveis_1ep": [
+    "persistencia"
+  ],
+  "aviso": "amostra pequena: 8 distritos"
+}

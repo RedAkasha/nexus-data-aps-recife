@@ -1,0 +1,10 @@
+# Dependências do painel no Streamlit Community Cloud (só o necessário para painel/app.py)
+numpy>=2.0
+pandas>=2.2
+scipy>=1.11
+pyyaml>=6.0
+pyarrow>=14
+streamlit>=1.50
+altair>=5
+shapely>=2
+pyproj>=3.6

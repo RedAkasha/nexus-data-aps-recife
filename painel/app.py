@@ -60,7 +60,11 @@ ORDEM_CAMPOS = [v[0] for v in CAMPOS.values()]
 # ----------------------------------------------------------------------------- dados
 def _args() -> Path:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--saida", default=str(RAIZ / "saida" / "base"))
+    # Sem --saida: usa saida/base (gerada localmente) ou, se não existir (ex.: Streamlit Cloud),
+    # a base de demonstração versionada em saida/demo.
+    base = RAIZ / "saida" / "base"
+    padrao = base if (base / "analitica" / "fato_painel_ml.parquet").exists() else RAIZ / "saida" / "demo"
+    ap.add_argument("--saida", default=str(padrao))
     a, _ = ap.parse_known_args(sys.argv[1:])
     return Path(a.saida)
 
