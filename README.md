@@ -9,6 +9,7 @@
   <img src="https://img.shields.io/badge/scikit--learn-141414?style=for-the-badge&logo=scikitlearn&logoColor=white">
   <img src="https://img.shields.io/badge/MLflow-141414?style=for-the-badge&logo=mlflow&logoColor=white">
   <img src="https://img.shields.io/badge/Docker-141414?style=for-the-badge&logo=docker&logoColor=white">
+  <img src="https://img.shields.io/badge/Microsoft%20Azure-141414?style=for-the-badge&logo=microsoftazure&logoColor=white">
 </p>
 
 <p align="center">
@@ -22,6 +23,89 @@
 <p align="center">
   <br><sub>Painel Streamlit – Visão Geral, sobre a base sintética de demonstração.</sub>
 </p>
+
+---
+
+## Computação em Nuvem (SR2): Nexus Data na Microsoft Azure
+
+> Seção da entrega SR2 de Computação em Nuvem. Ela resume o projeto, os serviços configurados na Azure e o relato da equipe sobre o uso da nuvem. O passo a passo para reproduzir o ambiente está na [seção 15](#15-implantação-na-azure).
+
+### Visão Geral do Projeto
+
+**Problema.** A Secretaria de Saúde do Recife (SESAU) depende de quatro marcadores de equidade do cadastro individual do PEC e-SUS APS: raça/cor, orientação sexual, identidade de gênero e deficiência. Hoje, porém, calcula os indicadores de preenchimento à mão, em planilhas, e só descobre depois do fato quais equipes estão deixando de registrar.
+
+**Objetivo.** Automatizar o monitoramento desses indicadores por equipe, unidade e Distrito Sanitário, e antecipar quais equipes vão terminar o próximo quadrimestre com baixo preenchimento, para que a gestão apoie essas equipes antes da queda.
+
+**Onde entram os dados e a IA.** Dados reais de pessoas não podem sair da SESAU. Por isso o projeto tem um **gerador de dados sintéticos** calibrado com fontes oficiais (Censo 2022, PNS 2019, CNES e boletim SESAU), no leiaute do PEC e-SUS APS 8.7.0. Os dados vão para um **banco PostgreSQL** com validações e uma **camada analítica** de indicadores. Sobre ela roda um **modelo de Machine Learning** (alerta de baixo preenchimento, com validação temporal e MLflow), e um **painel Streamlit** mostra os indicadores, o mapa e a Fila de Prioridade.
+
+**Por que nuvem.** Até a SR2, tudo rodava no computador de cada integrante (Docker Compose). A nuvem dá à equipe e ao parceiro um **banco único e compartilhado**, as **saídas e os backups fora das máquinas pessoais**, os **segredos num cofre** e um **painel acessível por link**, com deploy automático a partir do GitHub. Como os dados são sintéticos (nenhuma linha corresponde a uma pessoa real), a base pode ficar numa nuvem pública sem conflito com a LGPD.
+
+```mermaid
+flowchart LR
+  subgraph GH[GitHub]
+    R[Repositório] --> A[GitHub Actions]
+    A --> I[(GHCR<br>imagem do painel)]
+  end
+  PC[Computador da equipe<br>gerador + carga] -->|COPY via psycopg| PG
+  PC -->|upload Parquet + pg_dump| B
+  subgraph AZ[Azure · rg-nexusdata-sr2 · Brazil South]
+    PG[(PostgreSQL Flexible<br>B1ms · aps_recife)]
+    B[(Blob Storage<br>saidas · backups)]
+    KV[Key Vault<br>senhas e DSN]
+    CA[Container Apps<br>painel Streamlit]:::plan
+    M[Azure Monitor<br>métricas]
+  end
+  I -.-> CA
+  KV -.-> CA
+  PG --- M
+  classDef plan stroke-dasharray: 5 5
+```
+*Linhas e caixas tracejadas marcam as etapas planejadas (painel no Container Apps e deploy por OIDC).*
+
+### Provedor e Serviços Utilizados
+
+**Provedor:** Microsoft Azure, assinatura **Azure for Students** (US$ 100 de crédito, sem cartão). **Região:** Brazil South. A conta de estudante só permite criar recursos em algumas regiões, e a East US foi recusada para o PostgreSQL. Todos os recursos ficam no grupo de recursos **`rg-nexusdata-sr2`**, com tags de projeto, para que o custo seja acompanhado num lugar só e tudo possa ser apagado de uma vez.
+
+| Categoria | Serviço Azure | Recurso | Configuração | Função no projeto | Situação |
+|---|---|---|---|---|---|
+| Governança | Resource Group + Cost Management | `rg-nexusdata-sr2` | tags do projeto; análise de custos e orçamento com alertas | Agrupar, acompanhar custo e apagar no fim | ✅ |
+| Banco de dados gerenciado | Azure Database for PostgreSQL – Flexible Server | `psql-nexusdata-fon01` | PostgreSQL 16, Burstable **B1ms** (1 vCore, 2 GiB), 32 GiB, backup 7 dias, acesso público com firewall, SSL obrigatório | Esquemas `stg`, `nucleo` e `analitica` do banco `aps_recife` | ✅ |
+| Armazenamento | Azure Blob Storage | `stnexusdatafon01` | StorageV2, **LRS**, camada Hot, sem acesso anônimo | Contêiner `saidas` (Parquet da camada analítica) e `backups` (`pg_dump` de 188 MB) | ✅ |
+| Segredos | Azure Key Vault | `kv-nexusdata-fon01` | Standard, permissões por **RBAC** | Senhas do painel e cadeia de conexão do banco, fora do Git | ✅ |
+| Monitoramento | Azure Monitor (métricas) | métricas do PostgreSQL | CPU, memória, armazenamento, créditos de CPU | Acompanhar a carga e dimensionar o servidor | ✅ |
+| Processamento / hospedagem | Azure Container Apps | `ca-painel-nexus` (ambiente `cae-nexusdata`) | 0,5 vCPU, 1 GiB, **0 a 1 réplica** (escala a zero), segredos lidos do Key Vault por identidade gerenciada | Publicar o painel Streamlit | 🔄 em andamento |
+| Pipeline CI/CD | GitHub Actions + GitHub Container Registry | `.github/workflows/deploy-painel-azure.yml` | build de `Dockerfile.painel` → push no GHCR → `az containerapp update`; login por **OIDC** com identidade gerenciada, sem senha guardada | Cada push na `main` gera uma nova versão do painel | 🔄 workflow pronto; deploy por OIDC planejado |
+
+**Painel na nuvem:** _link a incluir quando o Container Apps estiver no ar_ (`https://ca-painel-nexus.<…>.brazilsouth.azurecontainerapps.io`).
+
+**Custo estimado.** O PostgreSQL B1ms custa US$ 0,035/h em Brazil South (cerca de US$ 25/mês ligado o tempo todo), mas a oferta gratuita de 12 meses da assinatura cobre **750 h/mês de B1ms, 32 GB de armazenamento e 32 GB de backup**, ou seja, um servidor ligado o mês inteiro. O Blob (menos de 1 GB) e o Key Vault (poucas operações) custam centavos e também têm cota gratuita de 12 meses. O Container Apps escalado a zero fica dentro da concessão mensal permanente (180.000 vCPU-s e 360.000 GiB-s). **Estimativa: de US$ 0 a US$ 2 por mês dentro das cotas.** Fora delas, cerca de US$ 26/mês com o banco ligado o tempo todo, ou poucos dólares se o banco for parado fora do uso. Preços da Azure Retail Prices API consultados em 07/12/2026.
+
+**Por que não Databricks.** Avaliamos o Azure Databricks para o processamento e o descartamos. Ele cobra por hora de cluster ligado (máquinas virtuais mais DBUs), e mesmo um cluster pequeno consumiria o crédito de estudante em poucos dias de uso. Além disso, o volume do projeto (cerca de 1 GB a 10% do Recife, ~3 milhões de linhas no núcleo) cabe com folga num PostgreSQL gerenciado e no pandas, sem a escala distribuída do Spark. A transformação já existe em SQL (`07_analitica.sql`) e em Python (`analitica.py`). Databricks faria sentido com a base real do município inteiro e cargas recorrentes de grande volume.
+
+### Relato de Uso na Prática
+
+**Como foi.** Começamos pela governança: um único grupo de recursos com tags, para acompanhar o custo e apagar tudo de uma vez no fim. Em seguida criamos o PostgreSQL Flexible B1ms e carregamos a base completa (cenário `base`, Recife a 10%) a partir de uma máquina Linux. Usamos o próprio pacote do projeto (`python -m aps_sintetico`), apontando a variável `APS_DSN` para o servidor na nuvem. Depois criamos o Blob Storage, para as saídas e os backups, e o Key Vault, para os segredos. Também preparamos a imagem própria do painel e o workflow do GitHub Actions para publicá-la.
+
+**O que funcionou bem.**
+- O código do projeto já lia a conexão de uma variável de ambiente, então **a mesma carga que rodava no Docker local rodou contra a nuvem sem mudar código**.
+- A carga do núcleo e da staging terminou, e a validação ficou limpa: **55 de 55 verificações de calibração** dentro da tolerância e `analitica.vw_validacao_carga` **vazia** (nenhuma violação de integridade).
+- As **métricas do Azure Monitor** mostraram o comportamento do servidor durante a carga sem configurar nada: picos de CPU perto de 88%, memória perto de 65% e 30% do armazenamento usado.
+- O `pg_dump` no Blob (188 MB) permite **apagar o servidor e recriá-lo** quando precisarmos, o que protege o crédito.
+
+**Desafios na integração.**
+- **Regiões restritas na conta de estudante.** A East US, mais barata, foi recusada para o PostgreSQL pela política da assinatura, e tudo foi para Brazil South. Aprendemos a conferir a política *Allowed resource deployment regions* antes de criar recursos.
+- **Saídas fora do Git.** O clone novo não tinha `saida/base`, porque a pasta não é versionada. Foi preciso rodar `gerar` antes da carga, já que a mesma semente reproduz a base.
+- **Senha no DSN.** Uma senha com `#` quebrou a URL de conexão. A solução foi codificar o caractere (`%23`), e a lição foi usar senhas fortes só com letras e números em cadeias de conexão.
+- **Camada analítica lenta no B1ms.** O `07_analitica.sql` passou de **2 horas** no servidor B1ms. O gargalo era a tabela temporária `tmp_vig` (cerca de 5,7 milhões de linhas, lida várias vezes), com espera de E/S (`DataFileRead`). Aumentar o disco de P4 para P10 não ajudou, porque o limite era memória e CPU da camada Burstable. Recarregamos com `carregar --sem-analitica` e subimos a camada analítica a partir dos **Parquet gerados em Python** (`analitica.py`, conferido contra o SQL pelos testes), o que levou cerca de 1 minuto.
+- **Imagem do painel.** O `.dockerignore` excluía a pasta `saida` inteira, inclusive a base de demonstração, e o painel lia as senhas de um arquivo local. Criamos `Dockerfile.painel` (imagem enxuta com `painel/requirements.txt`), a exceção `!saida/demo` e o `painel/entrypoint.sh`, que gera o `secrets.toml` a partir de variáveis de ambiente vindas do Key Vault.
+
+**O que aprendemos.**
+- Em nuvem, o tamanho da máquina muda a estratégia, não só o tempo. Uma consulta que leva minutos num notebook com 7 GB pode levar horas numa camada Burstable. Às vezes vale levar o resultado pronto (Parquet) em vez de recalcular no servidor.
+- Custo é configuração. Região, camada, escala a zero e o hábito de **parar o banco** pesam mais que qualquer otimização de código. O orçamento com alertas é o primeiro recurso a criar.
+- Segredos não vão para o repositório nem para a imagem: ficam no Key Vault e são lidos por identidade.
+- Dados sintéticos destravaram o uso de nuvem pública. Com dados reais do PEC, seriam necessários rede privada, região no Brasil e acordo com a SESAU.
+
+**Próximos passos.** (1) Publicar o painel no Container Apps com os segredos do Key Vault e registrar aqui o link. (2) Ligar o deploy automático por OIDC no GitHub Actions. (3) Automatizar a parada noturna do banco (Azure Functions ou tarefa de automação) e, depois da avaliação, apagar o grupo de recursos.
 
 ---
 
@@ -147,6 +231,7 @@ O painel lista as equipes por risco estimado de ficar abaixo de 15% de "Sim" no 
 | Inferência estatística | [`docs/resultados/inferencia_base_10pct.md`](docs/resultados/inferencia_base_10pct.md) |
 | Painel interativo | `painel/` ([Guia de uso](painel/GUIA_USUARIO.md)) |
 | Contêineres (banco, MLflow, pipeline e painel) | [`docker-compose.yml`](docker-compose.yml) e seção 4 |
+| Implantação em nuvem (Azure, SR2) | Seção [Computação em Nuvem](#computação-em-nuvem-sr2-nexus-data-na-microsoft-azure) e seção 15 |
 | Relatório técnico de Machine Learning I (template SBC) | Documento entregue à disciplina |
 
 ## Sumário
@@ -165,6 +250,7 @@ O painel lista as equipes por risco estimado de ficar abaixo de 15% de "Sim" no 
 12. [Limitações e pendências](#12-limitações-e-pendências)
 13. [Repositório no GitHub](#13-repositório-no-github)
 14. [Licença e citação](#14-licença-e-citação)
+15. [Implantação na Azure](#15-implantação-na-azure)
 
 ## 1. O que o gerador faz
 
@@ -207,6 +293,7 @@ A **verdade** fica em `verdade/`: os atributos latentes de cada pessoa e a proba
 │   ├── app.py · estilo.py · geo.py   aplicação, visual e leitura da malha de bairros
 │   ├── banco.py · extra.py      páginas Banco de Dados, Preenchimento Virtual, SQL e Inferência
 │   ├── assets/bairros-do-recife.geojson   malha de bairros (Prefeitura do Recife)
+│   ├── entrypoint.sh            início do contêiner: gera secrets.toml a partir de variáveis
 │   └── GUIA_USUARIO.md · LEIAME.md   guia de uso e notas do painel
 ├── .streamlit/config.toml       tema do painel
 ├── tests/                       pytest
@@ -214,6 +301,8 @@ A **verdade** fica em `verdade/`: os atributos latentes de cada pessoa e a proba
 ├── docs/                        plano, documentação das etapas, data card
 ├── docker/mlflow/Dockerfile     imagem do servidor MLflow
 ├── Dockerfile · .dockerignore   imagem do pipeline e do painel
+├── Dockerfile.painel           imagem enxuta do painel para a nuvem (Azure Container Apps)
+├── .github/workflows/deploy-painel-azure.yml   build → GHCR → deploy no Azure
 ├── docker-compose.yml           PostgreSQL 16, MinIO, MLflow, pipeline e painel
 ├── pyproject.toml · requirements.txt · Makefile · .env.example
 ```
@@ -529,7 +618,7 @@ Este repositório usa duas licenças, conforme o tipo de material. Os dados de t
 
 | Material | Onde está | Licença |
 |---|---|---|
-| Código | `src/`, `painel/`, `tests/`, `coleta/`, `sql/`, `config/`, `docker/`, `notebooks/`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `pyproject.toml` | [MIT](https://opensource.org/license/mit) |
+| Código | `src/`, `painel/`, `tests/`, `coleta/`, `sql/`, `config/`, `docker/`, `notebooks/`, `Dockerfile`, `Dockerfile.painel`, `.github/`, `docker-compose.yml`, `Makefile`, `pyproject.toml` | [MIT](https://opensource.org/license/mit) |
 | Documentação | `README.md`, `docs/` (incluindo os PDFs do plano e da emulação e os modelos `.brM3`, `.xml` e `.png`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br) |
 | Dados sintéticos gerados | tudo o que o gerador grava em `saida/` (núcleo, *staging*, verdade, camada analítica e relatórios) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br) |
 | Dados de fontes públicas | `dados/parametros/`, `dados/parametros_complementares/`, `dados/estrutura/`, `dados/raw/`, `dados/dominios.json` | Condições de cada fonte (abaixo) |
@@ -587,3 +676,57 @@ Os arquivos de `dados/` são cópias ou derivações de dados públicos. Eles fo
 > EQUIPE 2 – NEXUS DATA. *Gerador de dados sintéticos da APS do Recife (PEC e-SUS APS)*. Versão 1.0.0. Recife: CESAR School, Machine Learning I e Projeto 3 – Dados, 2026. Disponível em: <https://github.com/RedAkasha/nexus-data-aps-recife>.
 
 Projeto acadêmico de alunos, sem vínculo comercial nem caráter oficial da Secretaria de Saúde do Recife.
+
+## 15. Implantação na Azure
+
+Resumo do que foi feito na assinatura Azure for Students (seção [Computação em Nuvem](#computação-em-nuvem-sr2-nexus-data-na-microsoft-azure)). Os nomes são os usados pela equipe; troque o sufixo `fon01` se for recriar o ambiente.
+
+**1. Grupo, banco e firewall** (Cloud Shell, Bash):
+
+```bash
+RG=rg-nexusdata-sr2; LOC=brazilsouth; PG=psql-nexusdata-fon01
+az group create -n $RG -l $LOC --tags projeto=nexus-data disciplina=nuvem-sr2
+az postgres flexible-server create -g $RG -n $PG -l $LOC --tier Burstable --sku-name Standard_B1ms \
+  --storage-size 32 --version 16 --high-availability Disabled --backup-retention 7 \
+  --admin-user nexusadmin --admin-password "<senha>" --public-access 0.0.0.0
+az postgres flexible-server db create -g $RG -s $PG -d aps_recife
+az postgres flexible-server firewall-rule create -g $RG -n $PG --rule-name pc-carga \
+  --start-ip-address <ip-do-pc> --end-ip-address <ip-do-pc>
+```
+
+**2. Carga** (na máquina da equipe). No B1ms, a camada analítica vai pelos Parquet, não pelo `07_analitica.sql` (ver o Relato de Uso):
+
+```bash
+export APS_DSN="postgresql://nexusadmin:<senha-url-encoded>@psql-nexusdata-fon01.postgres.database.azure.com:5432/aps_recife?sslmode=require"
+python -m aps_sintetico gerar --cenario base          # se saida/base não existir
+python -m aps_sintetico analitica --cenario base      # Parquet da camada analítica
+python -m aps_sintetico carregar --cenario base --sem-analitica
+python - <<'PY'
+from pathlib import Path
+from aps_sintetico import carga, carga_neon
+s = Path("saida/base"); conn = carga.conecta()
+with conn.cursor() as cur:
+    for t in carga_neon.ANALITICA:
+        carga_neon._copy_parquet(cur, f"analitica.{t}", s / "analitica" / f"{t}.parquet")
+    cur.execute(carga_neon._visao_rq04()); cur.execute("ANALYZE")
+conn.commit(); conn.close()
+PY
+python -m aps_sintetico validar --cenario base
+```
+
+**3. Blob Storage e Key Vault:**
+
+```bash
+az storage account create -g $RG -n stnexusdatafon01 -l $LOC --sku Standard_LRS --kind StorageV2 \
+  --allow-blob-public-access false --min-tls-version TLS1_2
+az storage container create --account-name stnexusdatafon01 -n saidas --auth-mode login
+az storage container create --account-name stnexusdatafon01 -n backups --auth-mode login
+az keyvault create -g $RG -n kv-nexusdata-fon01 -l $LOC --enable-rbac-authorization true
+```
+
+Para usar `--auth-mode login` e gravar segredos, a conta precisa dos papéis *Storage Blob Data Contributor* e *Key Vault Secrets Officer*.
+
+**4. Painel e pipeline.** `Dockerfile.painel` gera a imagem do painel com a base `saida/demo`. O `painel/entrypoint.sh` escreve o `.streamlit/secrets.toml` a partir das variáveis `CRED_GESTOR` e `CRED_ADMIN`, que vêm do Key Vault. O workflow `.github/workflows/deploy-painel-azure.yml` publica a imagem em `ghcr.io/redakasha/nexus-data-painel` a cada push na `main`. O passo de deploy (`az containerapp update`) só roda quando a variável do repositório `AZURE_DEPLOY` é `true` e os segredos `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` e `AZURE_SUBSCRIPTION_ID` (OIDC) estão configurados.
+
+**5. Custo e encerramento.** Pare o banco quando não estiver em uso (`az postgres flexible-server stop -g $RG -n $PG`). Parado, ele volta a ligar sozinho depois de 7 dias. Depois da avaliação, guarde o `pg_dump` e apague tudo com `az group delete -n $RG --yes`.
+

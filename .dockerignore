@@ -2,6 +2,7 @@
 .venv
 venv
 saida
+!saida/demo
 mlruns
 mlartifacts
 mlflow.db
